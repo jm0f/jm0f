@@ -132,7 +132,7 @@ cargo run --release -p carranta-llm -- --show    # what a model would be sent
 `--player jev` reads `TYPESAFE_API_KEY` from the environment, spends real money,
 and stops at `--budget` dollars, which is 1.00 unless you say otherwise.
 
-The server can give Jev a chair too. It is off unless both of the first two are
+The server can give Jev a chair too, or every bot chair at the table. It is off unless both of the first two are
 set:
 
 | variable | what it does |

@@ -2666,9 +2666,16 @@ let give = [0, 0, 0, 0, 0], want = [0, 0, 0, 0, 0], to = '';
 const BOT_NAMES = ['Ada', 'Bram', 'Ines', 'Odd'];
 // A hosted model goes by its own name. Whoever gave it the chair did so to play
 // against it, and a table where it is one of four first names does not say which.
+// Numbered in seat order when it holds several, or the log could not say which
+// of them did something. A chair a person took still says which bot it had, so
+// theirs is not counted.
 function botName(v, s) {
-  const seat = ((v && v.seats) || []).find(x => x.seat === s);
-  return seat && /^llm-jev/.test(seat.bot || '') ? 'Jev' : BOT_NAMES[s];
+  const people = (v && v.people) || [];
+  const theirs = ((v && v.seats) || [])
+    .filter(x => /^llm-jev/.test(x.bot || '') && !people.includes(x.seat)).map(x => x.seat).sort((a, b) => a - b);
+  const at = theirs.indexOf(s);
+  if (at < 0) return BOT_NAMES[s];
+  return theirs.length > 1 ? `Jev ${at + 1}` : 'Jev';
 }
 // Whose seat this is, in a word. Yours is you; a seat with somebody else in it
 // is a player, because we do not know their name and calling them Bram because

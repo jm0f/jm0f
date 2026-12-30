@@ -729,12 +729,9 @@ impl Session {
         self.open_the_market();
     }
 
-    /// The seat a model holds, if one does.
-    pub fn model_seat(&self) -> Option<u8> {
-        self.bots
-            .iter()
-            .position(|b| matches!(b, Brain::Model(_)))
-            .map(|s| s as u8)
+    /// Whether a model holds any seat.
+    fn has_model(&self) -> bool {
+        self.bots.iter().any(|b| matches!(b, Brain::Model(_)))
     }
 
     /// Put the house heuristic back in a seat.
@@ -749,7 +746,7 @@ impl Session {
             return;
         };
         *slot = Brain::House(Heuristic::new(seat_seed(self.seed, seat)));
-        if self.champions().is_empty() && self.model_seat().is_none() {
+        if self.champions().is_empty() && !self.has_model() {
             self.state.offer_shapes = OfferShapes::SingleType;
             self.state.ask_allowance = OFFERS_PER_TURN;
         }
@@ -2841,11 +2838,13 @@ mod tests {
 
     #[test]
     fn a_model_plays_a_whole_game_without_the_table_ever_waiting_in_place() {
-        for answers in [true, false] {
+        // One of them, and then a table of nothing else.
+        for (seats, answers) in [(1..2, true), (1..2, false), (0..4, true), (0..4, false)] {
             let mut s = Session::new(4, 21, TradeMode::Full).with_people(&[]);
-            with_thinker(&mut s, 1, 1, answers);
-            assert_eq!(s.agent_of(1), "llm-test-1.0@1");
-            assert_eq!(s.model_seat(), Some(1));
+            for seat in seats {
+                with_thinker(&mut s, seat, 1, answers);
+                assert_eq!(s.agent_of(seat), "llm-test-1.0@1");
+            }
             let began = std::time::Instant::now();
             while s.winner().is_none() {
                 assert!(began.elapsed().as_secs() < 60, "the game stopped moving");

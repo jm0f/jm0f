@@ -1100,15 +1100,14 @@ impl Server {
     /// chair records what actually played either way.
     ///
     /// `by` is whoever is dealing, since a link can name the model and only
-    /// some people may have it. The first chair that asks for it gets it and
-    /// any other falls to the house bot: one paid player to a table.
+    /// some people may have it. As many chairs as ask for it get it: what it
+    /// may cost is the day's limit to say, not the table's.
     fn seat_the_bots(&self, session: &mut Session, query: &str, by: &str) {
         let (seats, _, _) = session.table();
         for seat in 0..seats {
             let asked = param(query, &format!("bot{seat}")).unwrap_or_default();
             if let Some(m) = self.model_for(by)
                 && decode(&asked) == m.agent()
-                && session.model_seat().is_none()
             {
                 let seed = model_seed(session.seed(), seat);
                 session.seat_model(seat, self.model_chair(m, seed));
@@ -1572,7 +1571,6 @@ impl Server {
             // The model too, for a table whose owner may still have it.
             if let Some(m) = self.model_for(&saved.by)
                 && chair.agent == m.agent()
-                && session.model_seat().is_none()
             {
                 let seed = model_seed(session.seed(), seat as u8);
                 session.seat_model(seat as u8, self.model_chair(m, seed));
@@ -2000,9 +1998,6 @@ impl Server {
             return Err("somebody is in that seat");
         }
         if let Some(m) = model {
-            if table.session.model_seat().is_some_and(|s| s != seat) {
-                return Err("that bot already has a chair here");
-            }
             let seed = model_seed(table.session.seed(), seat);
             table.session.seat_model(seat, self.model_chair(m, seed));
             table.moved();
@@ -3853,14 +3848,15 @@ mod tests {
         );
         assert_eq!(seat_agent(&server, &kept, 1), jev);
 
-        // One to a table, however it is asked for.
-        let id = server.deal(&format!("bot1={jev}&bot2={jev}"), host);
+        // In as many chairs as ask for it, by the link or by pressing.
+        let id = server.deal(&format!("bot1={jev}&bot2={jev}&bot3=house@1"), host);
         assert_eq!(seat_agent(&server, &id, 1), jev);
-        assert_eq!(seat_agent(&server, &id, 2), "house@1");
-        assert!(server.set_bot(&id, host, 2, &jev).is_err());
-        assert!(server.set_bot(&id, host, 1, "house@1").is_ok());
-        assert!(server.set_bot(&id, host, 2, &jev).is_ok());
         assert_eq!(seat_agent(&server, &id, 2), jev);
+        assert!(server.set_bot(&id, host, 3, &jev).is_ok());
+        assert_eq!(seat_agent(&server, &id, 3), jev);
+        assert!(server.set_bot(&id, host, 1, "house@1").is_ok());
+        assert_eq!(seat_agent(&server, &id, 1), "house@1");
+        assert_eq!(seat_agent(&server, &id, 2), jev, "the others stay");
 
         // The file names it, and it comes back to its chair after a restart,
         // or the house bot does on a server that no longer has it.
@@ -3873,9 +3869,11 @@ mod tests {
         server.keep(&id);
         let saved = server.store().load(&id).expect("written down");
         assert_eq!(saved.setup.chairs[2].agent, jev);
+        assert_eq!(saved.setup.chairs[3].agent, jev);
         let again = Server::new(4, 3, TradeMode::Full, &dir).with_model(Some(model()));
         assert!(again.seat(&id));
         assert_eq!(seat_agent(&again, &id, 2), jev);
+        assert_eq!(seat_agent(&again, &id, 3), jev);
         let bare = Server::new(4, 3, TradeMode::Full, &dir);
         assert!(bare.seat(&id));
         assert_eq!(seat_agent(&bare, &id, 2), "house@1");
