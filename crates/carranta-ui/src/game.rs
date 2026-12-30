@@ -969,7 +969,12 @@ impl Session {
     /// no more than somebody sitting at the table would hear.
     pub fn cue_for(text: &str) -> Option<&'static str> {
         let t = text.strip_prefix("Time ran out, ").unwrap_or(text);
-        let starts = |p: &str| t.len() >= p.len() && t[..p.len()].eq_ignore_ascii_case(p);
+        // `get` and not an index: a line can hold a name in any alphabet, and a
+        // cut that lands inside a letter is simply not one of these words.
+        let starts = |p: &str| {
+            t.get(..p.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(p))
+        };
         // First match wins, and the order is the page's: the specific readings
         // of "took" come before the bare one.
         if starts("rolled ") {
@@ -2682,6 +2687,32 @@ mod tests {
             choices
                 .iter()
                 .all(|c| matches!(c.target(), Target::Vertex(_)))
+        );
+    }
+
+    #[test]
+    fn a_line_in_any_alphabet_can_be_read_for_its_sound() {
+        // A line can open with somebody's name, and the reading compares its
+        // first few bytes. Cut inside a letter that panics, and in a release
+        // build a panic is the whole server.
+        for name in [
+            "Chloé",
+            "Zoë",
+            "José María",
+            "Ægir",
+            "Søren",
+            "李小龍",
+            "🎲🎲🎲",
+        ] {
+            for pad in 0..24 {
+                let line = format!("{}{name} is ready", "x".repeat(pad));
+                assert_eq!(Session::cue_for(&line), None, "{line}");
+            }
+        }
+        assert_eq!(Session::cue_for("Rolled 8"), Some("roll"));
+        assert_eq!(
+            Session::cue_for("Time ran out, declined the offers"),
+            Some("deny")
         );
     }
 
