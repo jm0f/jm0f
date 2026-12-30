@@ -15,6 +15,7 @@ carranta-core = { path = "../carranta-core" }
 carranta-bot = { path = "../carranta-bot" }
 carranta-record = { path = "../carranta-record" }
 carranta-analytics = { path = "../carranta-analytics" }
+carranta-llm = { path = "../carranta-llm" }
 ureq = { version = "3.4.0", default-features = false, features = ["rustls"] }
 getrandom = "0.4.3"
 

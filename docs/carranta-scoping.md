@@ -761,6 +761,23 @@ The board never changes after setup, so it belongs in the cached prefix rather t
 
 **Pin everything for B-4's evaluation role.** Model ID, version, temperature, and a hash of the prompt template are recorded as part of the seat's agent identity (H-6). A silently updated model otherwise invalidates every prior benchmark without any signal that it happened.
 
+**What was built, and where it departs from the above.** `carranta-llm` plays a pinned decision model (Jev) in an offline arena, and the server can seat it. Three points changed on contact:
+
+- *Answers are checked after all.* An index cannot name an illegal move, but the call can time out, be refused, or come back malformed. Those decisions go to the house bot and are counted, and a run whose budget ends drops the unfinished game.
+- *The market is not `restricted`.* The engine does enumerate offers, up to a few hundred of them. Code shortlists at most twelve, using only the public card count, and the model picks among those. A result is therefore a result for the model and the shortlist together, and `PROMPT_VERSION` covers both.
+- *The model sees less than the bots do.* The house bot and the trained nets read opponents' real hands when judging an offer. The model is given the public count instead. `--veil-player` and `--veil-against` put a bot under the same rule, so the two can be compared fairly.
+
+**Measured, 30 December 2026.** `llm-jev-1.16.0@1`, alone against three, every board from all four chairs, no decision left to the house bot:
+
+| against | games | wins | 95% interval |
+|---|---|---|---|
+| house | 20 | 90% | 63 to 100 |
+| trained-1798 | 100 | 47% | 36 to 58 |
+
+Even is 25%. From the same chairs on the boards of the second row, 1798 with hands hidden from it won 23%. About 0.19 seconds a decision and 2.6 cents a game. A brain answering at random through the same menu and shortlist won none of 600, so the play is the model's and not the menu's.
+
+**Seated live.** The server moves its bots while holding one lock over every table, so nothing there may wait for a network. A question goes out on its own thread, each poll asks whether the answer is in, and an answer is played only in the position it was given for. One model to a table, only for the accounts named in the server's settings, under a daily limit kept on disk. A table with it uses the market the champions trained in, which is the one it was measured in. A game file names the player but not which moves the flagship champion made for it when it gave no answer; those are in the server's table log only, so a rating of this player includes them.
+
 **Capture rationales.** When B-2 produces reasoning tokens, store them in a side stream keyed to the event sequence. The same pattern as chat (P-8), and directly useful later for distillation into a trained agent.
 
 ### 9.5 Trained agent (B-5), neuroevolution on one machine

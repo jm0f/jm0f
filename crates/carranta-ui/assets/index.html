@@ -2664,6 +2664,12 @@ let give = [0, 0, 0, 0, 0], want = [0, 0, 0, 0, 0], to = '';
 // offer from a name reads as coming from someone. Placeholder until told
 // otherwise, docs/ui.md §10.
 const BOT_NAMES = ['Ada', 'Bram', 'Ines', 'Odd'];
+// A hosted model goes by its own name. Whoever gave it the chair did so to play
+// against it, and a table where it is one of four first names does not say which.
+function botName(v, s) {
+  const seat = ((v && v.seats) || []).find(x => x.seat === s);
+  return seat && /^llm-jev/.test(seat.bot || '') ? 'Jev' : BOT_NAMES[s];
+}
 // Whose seat this is, in a word. Yours is you; a seat with somebody else in it
 // is a player, because we do not know their name and calling them Bram because
 // seat two is usually a bot would be a small lie told every turn; everything
@@ -2678,7 +2684,7 @@ const seatName = (v, s) => {
   if ((v.people || []).includes(s)) return `Player ${s + 1}`;
   // And a seat with nobody in it is the house bot's, named from this page's own
   // list, because a name invented on the server would be a second opinion.
-  return BOT_NAMES[s];
+  return botName(v, s);
 };
 // Whether anybody is at the keyboard for this page, or it is being watched.
 const watching = (v) => v.you < 0;
@@ -3744,7 +3750,7 @@ function renderLobby(v) {
     } else {
       name = document.createElement('span');
       name.className = 'slotName' + (people.has(i) ? '' : ' empty');
-      name.textContent = people.has(i) ? seatName(v, i) : BOT_NAMES[i];
+      name.textContent = people.has(i) ? seatName(v, i) : botName(v, i);
     }
     const cell = document.createElement('span');
     cell.className = 'seatCtl';
@@ -4026,6 +4032,9 @@ function pushSetup(over) {
     visibility: v.public ? 'public' : 'private',
     chat: v.chatSetting ? 'text' : 'none',
   });
+  // Who plays each empty chair is part of the description too. Left out, every
+  // other setting quietly put the default bot back in all of them.
+  for (const s of v.seats || []) if (s.bot) q.set(`bot${s.seat}`, s.bot);
   for (const [k, val] of Object.entries(over)) q.set(k, String(val));
   fetch(api('/api/setup'), {
     method: 'POST',

@@ -1,8 +1,9 @@
 # Carranta
 
-An original trading-and-settlement board game, implemented as a Rust workspace
-with no third-party dependencies at all, every crate here builds against `std`
-and nothing else.
+An original trading-and-settlement board game, implemented as a Rust workspace.
+The game, the bots and the training build against `std` and nothing else. Two
+crates have third-party dependencies: `carranta-ui`, for sign-in over HTTPS, and
+`carranta-llm`, which has to speak JSON over TLS.
 
 The design document is [`docs/carranta-scoping.md`](docs/carranta-scoping.md).
 
@@ -116,6 +117,34 @@ because sustained throttling can make more workers slower.
 | `carranta-analytics` | ratings, production accounting, and statistical tests over recorded games |
 | `carranta-evolve` | population training, the ladder, and checkpointing |
 | `carranta-ui` | the local browser interface |
+| `carranta-llm` | language models as players, and the offline arena that measures them |
+
+## Playing a language model
+
+`carranta-arena` seats one player against three others and reports wins, trading
+and cost. A bot alone needs no key:
+
+```sh
+cargo run --release -p carranta-llm -- --player bots/trained-1798.net --boards 100
+cargo run --release -p carranta-llm -- --show    # what a model would be sent
+```
+
+`--player jev` reads `TYPESAFE_API_KEY` from the environment, spends real money,
+and stops at `--budget` dollars, which is 1.00 unless you say otherwise.
+
+The server can give Jev a chair too. It is off unless both of the first two are
+set:
+
+| variable | what it does |
+| --- | --- |
+| `TYPESAFE_API_KEY` | the key, which never leaves the server |
+| `CARRANTA_JEV_FOR` | the account ids that may seat it, separated by commas, or `*` for everybody. Yours is on `/account` |
+| `CARRANTA_JEV_DAILY` | dollars per UTC day, 1.00 unless said otherwise |
+| `CARRANTA_JEV` | `off` switches it off and leaves the rest in place |
+
+Past the limit, or when an answer takes more than four seconds, the champion in
+`bots/FLAGSHIP` makes the move without seeing the other hands, and the table's log
+says so. The house bot does it when no champion is loaded.
 
 ## Checks
 

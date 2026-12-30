@@ -1,0 +1,20 @@
+[package]
+name = "carranta-llm"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Seats played by hosted models over an API, and the offline arena that measures them."
+
+[[bin]]
+name = "carranta-arena"
+path = "src/main.rs"
+
+[dependencies]
+carranta-core = { path = "../carranta-core" }
+carranta-bot = { path = "../carranta-bot" }
+serde_json = "1"
+ureq = { version = "3.4.0", default-features = false, features = ["rustls"] }
+
+[lints.rust]
+unsafe_code = "forbid"

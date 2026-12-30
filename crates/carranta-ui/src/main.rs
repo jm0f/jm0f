@@ -202,6 +202,20 @@ fn main() {
         let named: Vec<String> = server.roster().into_iter().map(|(id, _)| id).collect();
         println!("  chairs can be played by {}", named.join(", "));
     }
+    // Never fatal, unlike a champion that cannot be read: the settings of one
+    // optional player are no reason to keep everybody's tables shut.
+    match carranta_ui::jev::Model::configured(|k| std::env::var(k).ok(), server.store().dir()) {
+        Ok(None) => {}
+        Ok(Some(m)) => {
+            let (spent, daily) = m.spending();
+            println!(
+                "  {} can be seated, ${spent:.2} of ${daily:.2} used today",
+                m.agent()
+            );
+            server = server.with_model(Some(m));
+        }
+        Err(why) => eprintln!("  Jev is off: {why}"),
+    }
     // Leaked on purpose: this server lives until the process ends, and the
     // connection threads borrow it for as long as they run. A leak with the
     // lifetime of the program is the honest way to say so.

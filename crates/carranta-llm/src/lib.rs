@@ -1,0 +1,24 @@
+//! Hosted models as players, measured offline and seated live (§9.4).
+//!
+//! The pieces, in the order a decision passes through them:
+//!
+//! - [`veil`] removes everything the seat may not know, before anything else
+//!   looks at the position.
+//! - [`menu`] turns the legal moves into questions with described options, and
+//!   turns the answers back into a legal move.
+//! - [`brain`] is the port a provider implements, and [`jev`] is the first one.
+//! - [`policy`] is the seat: it asks, and plays the house bot's move when no
+//!   usable answer comes back.
+//! - [`arena`] plays the games and reports them.
+//!
+//! - [`live`] is the seat the server uses instead of [`policy`]: the server
+//!   moves its bots while holding one lock over every table, so there a
+//!   question goes out on a thread of its own and nothing waits for it.
+
+pub mod arena;
+pub mod brain;
+pub mod jev;
+pub mod live;
+pub mod menu;
+pub mod policy;
+pub mod veil;

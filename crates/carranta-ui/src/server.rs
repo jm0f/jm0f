@@ -898,6 +898,9 @@ pub struct Server {
     /// and a measurement is something a person did, so it is written down
     /// rather than guessed at from the catalogue.
     flagship: Option<u32>,
+    /// A hosted model, for the people allowed to seat it (`jev.rs`). `None` is
+    /// a server without one, which is the ordinary state.
+    model: Option<crate::jev::Model>,
 }
 
 /// One trained network this server can put in a chair.
@@ -937,6 +940,11 @@ fn label_of(c: &Champion) -> String {
         }
         None => format!("Trained v{}", c.generation),
     }
+}
+
+/// What a model's chair draws its option order and its stand-in's ties from.
+fn model_seed(table: u64, seat: u8) -> u64 {
+    table.wrapping_mul(31).wrapping_add(seat as u64 + 1)
 }
 
 /// What the house bot answers to in the same place.
@@ -982,7 +990,42 @@ impl Server {
             pending: crate::signin::Pending::new(),
             champions: Vec::new(),
             flagship: None,
+            model: None,
         }
+    }
+
+    /// Let the people it is configured for seat a hosted model.
+    pub fn with_model(mut self, model: Option<crate::jev::Model>) -> Self {
+        self.model = model;
+        self
+    }
+
+    /// The model, if there is one and this person may seat it.
+    fn model_for(&self, principal: &str) -> Option<&crate::jev::Model> {
+        self.model
+            .as_ref()
+            .filter(|m| m.is_for(&crate::people::Aliases::resolve(&self.people, principal)))
+    }
+
+    /// A chair for the model, with the player an empty chair would get standing
+    /// in for it: the strongest champion, whichever is declared so.
+    fn model_chair(&self, m: &crate::jev::Model, seed: u64) -> carranta_llm::live::RemoteSeat {
+        match self.flagship() {
+            Some(c) => m.seat(seed, Some((&c.net, &label_of(c)))),
+            None => m.seat(seed, None),
+        }
+    }
+
+    /// What this person's tables can choose from: the model too, for somebody
+    /// who may pick it.
+    fn roster_for(&self, principal: &str) -> Vec<(String, String)> {
+        let mut out = self.roster();
+        if let Some(m) = self.model_for(principal) {
+            // Second, after the default: a list of champions is long, and this
+            // is the one its reader went to the trouble of configuring.
+            out.insert(1, (m.agent(), m.label()));
+        }
+        out
     }
 
     /// Make these champions available to seat. Nothing is seated by doing so:
@@ -1055,10 +1098,22 @@ impl Server {
     /// the house bot: a lobby asking for a champion this server does not have
     /// should get the player everybody has rather than a refusal, and the
     /// chair records what actually played either way.
-    fn seat_the_bots(&self, session: &mut Session, query: &str) {
+    ///
+    /// `by` is whoever is dealing, since a link can name the model and only
+    /// some people may have it. The first chair that asks for it gets it and
+    /// any other falls to the house bot: one paid player to a table.
+    fn seat_the_bots(&self, session: &mut Session, query: &str, by: &str) {
         let (seats, _, _) = session.table();
         for seat in 0..seats {
             let asked = param(query, &format!("bot{seat}")).unwrap_or_default();
+            if let Some(m) = self.model_for(by)
+                && decode(&asked) == m.agent()
+                && session.model_seat().is_none()
+            {
+                let seed = model_seed(session.seed(), seat);
+                session.seat_model(seat, self.model_chair(m, seed));
+                continue;
+            }
             // What the link asked for, and the strongest champion when it
             // asked for nothing: whoever opens a table without choosing should
             // meet the best player this server has, not the oldest one it
@@ -1215,7 +1270,7 @@ impl Server {
         // having: it is the player every rating is measured against, and a
         // table that says nothing should get the known quantity.
         let mut session = session;
-        self.seat_the_bots(&mut session, query);
+        self.seat_the_bots(&mut session, query, player);
         let session = session;
         // A new game is a new address *and* a new table. The old one keeps its
         // file, keeps its address and keeps being playable, which is what a
@@ -1245,7 +1300,7 @@ impl Server {
             lobby: true,
             removed: Vec::new(),
             ready: vec![false; seats as usize],
-            roster: self.roster(),
+            roster: self.roster_for(player),
         };
         table.seat_the_people();
         // Names come from the chairs and only from the chairs. The session keeps
@@ -1514,6 +1569,15 @@ impl Server {
             if chair.who != "bot" {
                 continue;
             }
+            // The model too, for a table whose owner may still have it.
+            if let Some(m) = self.model_for(&saved.by)
+                && chair.agent == m.agent()
+                && session.model_seat().is_none()
+            {
+                let seed = model_seed(session.seed(), seat as u8);
+                session.seat_model(seat as u8, self.model_chair(m, seed));
+                continue;
+            }
             let (name, generation) = chair.agent_id();
             if name != carranta_bot::TRAINED {
                 continue;
@@ -1564,7 +1628,7 @@ impl Server {
             lobby: false,
             removed: Vec::new(),
             ready: vec![false; saved.setup.chairs.len().max(saved.seats as usize)],
-            roster: self.roster(),
+            roster: self.roster_for(&saved.by),
         };
         table.seat_the_people();
         table.name_the_seats();
@@ -1872,7 +1936,7 @@ impl Server {
         // Rearranging the room re-deals the table, and the same form that sets
         // the clock says who sits in the chairs, so the choice survives it.
         let mut session = session;
-        self.seat_the_bots(&mut session, query);
+        self.seat_the_bots(&mut session, query, player);
         table.session = session;
         table.chat = param(query, "chat").as_deref() == Some("text");
         // The people keep their chairs; the counts around them follow the new
@@ -1918,7 +1982,8 @@ impl Server {
         // server's, the table is the lock's, and taking them in the other
         // order would hold a lock across a search for no reason.
         let champion = self.champion(agent).cloned();
-        if champion.is_none() && agent != house_agent() {
+        let model = self.model_for(player).filter(|m| m.agent() == agent);
+        if champion.is_none() && model.is_none() && agent != house_agent() {
             return Err("no such bot");
         }
         let mut tables = self.tables.lock().unwrap();
@@ -1933,6 +1998,15 @@ impl Server {
         }
         if !matches!(table.chairs.get(seat as usize), Some(Chair::Bot)) {
             return Err("somebody is in that seat");
+        }
+        if let Some(m) = model {
+            if table.session.model_seat().is_some_and(|s| s != seat) {
+                return Err("that bot already has a chair here");
+            }
+            let seed = model_seed(table.session.seed(), seat);
+            table.session.seat_model(seat, self.model_chair(m, seed));
+            table.moved();
+            return Ok(());
         }
         match champion {
             Some(c) => table.session.seat_trained(seat, &c.net, c.generation),
@@ -2430,6 +2504,7 @@ impl Server {
                         &who,
                         &defaults,
                         self.people.is_public(&player),
+                        self.model_for(&player).map(|m| m.spending()),
                     )
                     .as_bytes(),
                 );
@@ -3680,6 +3755,130 @@ mod tests {
             let t = tables.iter().find(|t| t.id == id).expect("seated");
             assert_eq!(t.session.agent_of(1), "house@1");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A model that never answers, for tests about who may have one.
+    struct Mute;
+
+    impl carranta_llm::brain::Brain for Mute {
+        fn answer(
+            &self,
+            _: &carranta_llm::brain::Ask,
+            _: u64,
+        ) -> Result<carranta_llm::brain::Reply, carranta_llm::brain::Fault> {
+            Err(carranta_llm::brain::Fault::Miss("mute".into()))
+        }
+        fn spent(&self) -> f64 {
+            0.0
+        }
+    }
+
+    #[test]
+    fn the_strongest_champion_stands_in_for_a_model_that_cannot_answer() {
+        let dir = std::env::temp_dir().join(format!("carranta-stand-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let host = "keytest0000000000";
+        let out = carranta_bot::net::Net::output_id(carranta_bot::features::FEATURES);
+        let links: Vec<(u32, u32, f64)> = (0..=carranta_bot::features::FEATURES as u32)
+            .map(|i| (i, out, ((i % 5) as f64 - 2.0) / 10.0))
+            .collect();
+        let net = carranta_bot::net::Net::assemble(carranta_bot::features::FEATURES, &links)
+            .expect("acyclic");
+        for flagship in [true, false] {
+            let service =
+                carranta_llm::live::Service::new(1.0, None, |_| std::sync::Arc::new(Mute));
+            let model = crate::jev::Model::new(service, None);
+            let jev = model.agent();
+            let mut server = Server::new(4, 3, TradeMode::Full, &dir)
+                .with_champions(vec![Champion {
+                    generation: 7,
+                    net: net.clone(),
+                    run: None,
+                }])
+                .with_model(Some(model));
+            if flagship {
+                server = server.with_flagship(7).0;
+            }
+            let id = server.deal(&format!("bot1={jev}&pace=instant"), host);
+            let mut tables = server.tables.lock().unwrap();
+            let t = tables.iter_mut().find(|t| t.id == id).expect("dealt");
+            t.session.seat_people(&[]);
+            let who = if flagship {
+                "Trained v7"
+            } else {
+                "the house bot"
+            };
+            let began = std::time::Instant::now();
+            while !t.session.log().iter().any(|l| l.text.contains("decided")) {
+                assert!(began.elapsed().as_secs() < 5);
+                t.session.tick();
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            let wanted = format!("Gave no answer, {who} decided");
+            assert!(t.session.log().iter().any(|l| l.text == wanted));
+            assert_eq!(t.session.agent_of(1), jev, "the chair is still the model's");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_model_is_offered_to_the_people_it_is_for_and_to_nobody_else() {
+        let dir = std::env::temp_dir().join(format!("carranta-model-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let host = "keytest0000000000";
+        let other = "otherkey00000000";
+        let model = || {
+            let service =
+                carranta_llm::live::Service::new(1.0, None, |_| std::sync::Arc::new(Mute));
+            crate::jev::Model::new(service, Some(vec![host.to_string()]))
+        };
+        let jev = model().agent();
+        let server = Server::new(4, 3, TradeMode::Full, &dir).with_model(Some(model()));
+        let offered = |who: &str| server.roster_for(who).iter().any(|(a, _)| *a == jev);
+        assert!(offered(host));
+        assert!(!offered(other) && !offered(""));
+
+        // Not by pressing, and not by writing the link by hand either.
+        let theirs = server.deal(&format!("bot1={jev}"), other);
+        assert_eq!(seat_agent(&server, &theirs, 1), "house@1");
+        assert_eq!(server.set_bot(&theirs, other, 1, &jev), Err("no such bot"));
+
+        // Another setting re-deals the room, and the form names the chairs.
+        let kept = server.deal(&format!("bot1={jev}"), host);
+        assert!(
+            server
+                .setup(&kept, host, &format!("pace=slow&bot1={jev}"))
+                .is_ok()
+        );
+        assert_eq!(seat_agent(&server, &kept, 1), jev);
+
+        // One to a table, however it is asked for.
+        let id = server.deal(&format!("bot1={jev}&bot2={jev}"), host);
+        assert_eq!(seat_agent(&server, &id, 1), jev);
+        assert_eq!(seat_agent(&server, &id, 2), "house@1");
+        assert!(server.set_bot(&id, host, 2, &jev).is_err());
+        assert!(server.set_bot(&id, host, 1, "house@1").is_ok());
+        assert!(server.set_bot(&id, host, 2, &jev).is_ok());
+        assert_eq!(seat_agent(&server, &id, 2), jev);
+
+        // The file names it, and it comes back to its chair after a restart,
+        // or the house bot does on a server that no longer has it.
+        {
+            let mut tables = server.tables.lock().unwrap();
+            let t = tables.iter_mut().find(|t| t.id == id).expect("dealt");
+            let v = t.session.version();
+            t.session.act(0, v).expect("the opening is playable");
+        }
+        server.keep(&id);
+        let saved = server.store().load(&id).expect("written down");
+        assert_eq!(saved.setup.chairs[2].agent, jev);
+        let again = Server::new(4, 3, TradeMode::Full, &dir).with_model(Some(model()));
+        assert!(again.seat(&id));
+        assert_eq!(seat_agent(&again, &id, 2), jev);
+        let bare = Server::new(4, 3, TradeMode::Full, &dir);
+        assert!(bare.seat(&id));
+        assert_eq!(seat_agent(&bare, &id, 2), "house@1");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

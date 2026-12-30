@@ -136,6 +136,7 @@ pub fn page(
     who: &Who,
     defaults: &Defaults,
     public: bool,
+    jev: Option<(f64, f64)>,
 ) -> String {
     let me = player_number(&aliases.resolve(principal));
     let called = who.name.trim();
@@ -227,7 +228,23 @@ pub fn page(
         "<form class=\"headOut\" method=\"post\" action=\"/signout\">\
          <button class=\"go small quiet\" type=\"submit\">Sign out</button></form>",
     );
-    b.push_str("</section></div>");
+    // An id and not a secret: it is what the game files already record, and
+    // whoever runs this server needs it to say which account may do what.
+    let _ = write!(
+        b,
+        "<p class=\"blurb\">Account id: <code>{}</code></p>",
+        esc(&aliases.resolve(principal)),
+    );
+    b.push_str("</section>");
+    if let Some((spent, daily)) = jev {
+        let _ = write!(
+            b,
+            "<section><h2>Jev</h2><p class=\"blurb\">You can give Jev a chair at \
+             your tables. ${spent:.2} of ${daily:.2} used today; past that this \
+             server's strongest bot plays its moves until midnight UTC.</p></section>",
+        );
+    }
+    b.push_str("</div>");
 
     // ---- the Default game settings pane -------------------------------------
     b.push_str("<div class=\"pane paneDealing\">");
@@ -555,6 +572,7 @@ mod tests {
             &signed_in("Egon"),
             &Defaults::default(),
             false,
+            None,
         );
         assert!(html.contains("value=\"Egon\""), "the name, editable");
         assert!(html.contains("action=\"/account/name\""));
@@ -592,6 +610,7 @@ mod tests {
             &signed_in("Egon"),
             &Defaults::default(),
             false,
+            None,
         );
         assert!(
             html.contains("0 games in the last half year"),
@@ -630,6 +649,7 @@ mod tests {
             &signed_in("Egon"),
             &d,
             true,
+            None,
         );
         assert!(html.contains("action=\"/account/table\""));
         assert!(html.contains("name=\"seats\" value=\"3\" id=\"seats-3\" checked"));
@@ -645,6 +665,7 @@ mod tests {
             &signed_in("<script>alert(1)</script>"),
             &Defaults::default(),
             false,
+            None,
         );
         assert!(!html.contains("<script>alert"));
         assert!(html.contains("&lt;script&gt;"));

@@ -17,6 +17,7 @@ pub mod corpus;
 pub mod game;
 pub mod history;
 pub mod home;
+pub mod jev;
 pub mod json;
 pub mod people;
 pub mod report;

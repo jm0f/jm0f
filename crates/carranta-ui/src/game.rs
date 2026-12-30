@@ -15,6 +15,7 @@ use carranta_core::rng::{Rng, Stream};
 use carranta_core::state::{
     MAX_OFFERS, MAX_PLAYERS, OFFERS_PER_TURN, Offer, OfferShapes, Phase, State, TradeMode,
 };
+use carranta_llm::live::RemoteSeat;
 use carranta_record::fog::{Fog, Viewer, fog};
 
 /// The seat the person who dealt the table plays.
@@ -310,6 +311,8 @@ pub struct Session {
     /// identity lives on the brain rather than beside it, so a seat and the
     /// name written into its chair cannot drift apart.
     bots: Vec<Brain>,
+    /// Whether the table is standing still for a model's answer right now.
+    model_thinking: bool,
     /// Bumped on every applied action, so a click made against a stale board is
     /// refused rather than applied to a different position.
     version: u64,
@@ -441,6 +444,11 @@ enum Brain {
     /// search, because the table deserves the strongest reading of it and a
     /// decision still costs under a millisecond.
     Trained(DeepNetPolicy, u32),
+    /// A hosted model (§9.4). The one player here that cannot answer at once,
+    /// so it is asked whether it is ready before it is asked for anything:
+    /// this code runs under the lock over every table, and waiting here for a
+    /// network would stop them all.
+    Model(Box<RemoteSeat>),
 }
 
 impl Brain {
@@ -448,6 +456,7 @@ impl Brain {
         match self {
             Brain::House(h) => h.choose(state, legal),
             Brain::Trained(n, _) => n.choose(state, legal),
+            Brain::Model(m) => m.choose(state, legal),
         }
     }
 
@@ -455,6 +464,31 @@ impl Brain {
         match self {
             Brain::House(h) => h.accepts(state, seat, offer),
             Brain::Trained(n, _) => n.accepts(state, seat, offer),
+            Brain::Model(m) => m.accepts(state, seat, offer),
+        }
+    }
+
+    /// Whether [`Brain::choose`] has its answer. Starts a model thinking.
+    fn ready_move(&mut self, state: &State, legal: &[Action]) -> bool {
+        match self {
+            Brain::Model(m) => m.ready_move(state, legal),
+            _ => true,
+        }
+    }
+
+    /// The same for [`Brain::accepts`].
+    fn ready_answer(&mut self, state: &State, seat: usize, offer: usize) -> bool {
+        match self {
+            Brain::Model(m) => m.ready_answer(state, seat, offer),
+            _ => true,
+        }
+    }
+
+    /// Who had to stand in for the decision just taken, if anybody did.
+    fn stood_in(&mut self) -> Option<String> {
+        match self {
+            Brain::Model(m) => m.stood_in(),
+            _ => None,
         }
     }
 }
@@ -483,6 +517,7 @@ impl Session {
             bots: (0..seats)
                 .map(|s| Brain::House(Heuristic::new(seat_seed(seed, s))))
                 .collect(),
+            model_thinking: false,
             version: 0,
             log: vec![LogLine {
                 turn: 0,
@@ -668,6 +703,11 @@ impl Session {
             DeepNetPolicy::new(net.clone(), seat_seed(self.seed, seat)),
             generation,
         );
+        self.open_the_market();
+    }
+
+    /// The market the measured players were measured in.
+    fn open_the_market(&mut self) {
         self.state.offer_shapes = OfferShapes::Mixed {
             give: Some(2),
             want: 2,
@@ -677,6 +717,24 @@ impl Session {
         // or the served bot would be free to spend a table's time in a way
         // the measured one never could.
         self.state.ask_allowance = 3;
+    }
+
+    /// Hand one seat to a hosted model, in the same market a champion gets and
+    /// for the same reason: it is the market the model was measured in.
+    pub fn seat_model(&mut self, seat: u8, model: RemoteSeat) {
+        let Some(slot) = self.bots.get_mut(seat as usize) else {
+            return;
+        };
+        *slot = Brain::Model(Box::new(model));
+        self.open_the_market();
+    }
+
+    /// The seat a model holds, if one does.
+    pub fn model_seat(&self) -> Option<u8> {
+        self.bots
+            .iter()
+            .position(|b| matches!(b, Brain::Model(_)))
+            .map(|s| s as u8)
     }
 
     /// Put the house heuristic back in a seat.
@@ -691,7 +749,7 @@ impl Session {
             return;
         };
         *slot = Brain::House(Heuristic::new(seat_seed(self.seed, seat)));
-        if self.champions().is_empty() {
+        if self.champions().is_empty() && self.model_seat().is_none() {
             self.state.offer_shapes = OfferShapes::SingleType;
             self.state.ask_allowance = OFFERS_PER_TURN;
         }
@@ -739,6 +797,7 @@ impl Session {
             Some(Brain::Trained(_, generation)) => {
                 format!("{}@{generation}", carranta_bot::TRAINED)
             }
+            Some(Brain::Model(m)) => m.agent().to_string(),
             _ => format!("{}@{}", carranta_bot::HOUSE, carranta_bot::HOUSE_VERSION),
         }
     }
@@ -751,7 +810,7 @@ impl Session {
             .iter()
             .filter_map(|b| match b {
                 Brain::Trained(_, generation) => Some(*generation),
-                Brain::House(_) => None,
+                Brain::House(_) | Brain::Model(_) => None,
             })
             .collect();
         seen.sort_unstable();
@@ -1985,6 +2044,7 @@ impl Session {
         // refilled and an expired clock forfeited the next turn too. In setup
         // that meant one timeout took both of a player's placements.
         self.hand_over_clock();
+        self.model_thinking = false;
         self.settle_between_bots(false);
         self.run_bots();
         self.hand_over_clock();
@@ -2024,7 +2084,7 @@ impl Session {
     /// paced move sit unseen until the next lazy tick. An instant table has
     /// nothing to wait for, so there is never anything mid-thought on one.
     pub fn bot_thinking(&self) -> bool {
-        self.pace != Pace::Instant && self.bots_to_move()
+        (self.pace != Pace::Instant || self.model_thinking) && self.bots_to_move()
     }
 
     /// Let a stalled table move on.
@@ -2097,7 +2157,9 @@ impl Session {
             if self.is_person(self.state.decider()) || self.waiting_on_a_person() {
                 break;
             }
-            if !self.beat_due(self.pace.window()) {
+            // A model is still thinking over an offer. The turn holder must not
+            // move on in the meantime, or the offer would lapse unanswered.
+            if self.model_thinking {
                 break;
             }
             self.state.legal_into(&mut buf);
@@ -2105,7 +2167,17 @@ impl Session {
                 break;
             }
             let seat = self.state.decider() as usize;
+            // Before the beat, so a model thinks during the pause a reader is
+            // given anyway and usually costs the table no time at all.
+            if !self.bots[seat].ready_move(&self.state, &buf) {
+                self.model_thinking = true;
+                break;
+            }
+            if !self.beat_due(self.pace.window()) {
+                break;
+            }
             let action = self.bots[seat].choose(&self.state, &buf);
+            self.own_up(seat as u8);
             let phrase = log_phrase(&action, &self.state, seat);
             let at = self.stamp();
             let purse = self.state.hand;
@@ -2139,6 +2211,13 @@ impl Session {
             self.settle_between_bots(false);
         }
         self.note_winner();
+    }
+
+    /// Say in the log when a model's decision was not the model's.
+    fn own_up(&mut self, seat: u8) {
+        if let Some(who) = self.bots[seat as usize].stood_in() {
+            self.note(Some(seat), format!("Gave no answer, {who} decided"));
+        }
     }
 
     /// Let the bots answer the offers on the table, one seat per beat.
@@ -2201,16 +2280,7 @@ impl Session {
             let Some((i, seat)) = next else {
                 return;
             };
-            // Reading an offer is not watching a move, so it is drawn from its
-            // own window. Without any wait at all the table settled its own
-            // trades in the tick the offer was made, and an offer a person
-            // might have taken was gone before it had been drawn once.
-            if !self.beat_due(self.pace.answer_window()) {
-                return;
-            }
-
             let take = Action::AcceptTrade { offer: i, by: seat };
-            let from = self.state.offers[i as usize].from;
             // A seat that was asked always answers, whether it turned the trade
             // down or could not have covered it either way. Both are "no" out
             // loud and neither says which, so answering does not report on a
@@ -2219,7 +2289,27 @@ impl Session {
                 let mut probe = self.state;
                 probe.apply(take).is_ok()
             };
-            if !could || !self.bots[seat as usize].accepts(&self.state, seat as usize, i as usize) {
+            // Not in a game being played out, where nobody comes back to ask.
+            if could
+                && !everyone
+                && !self.bots[seat as usize].ready_answer(&self.state, seat as usize, i as usize)
+            {
+                self.model_thinking = true;
+                return;
+            }
+            // Reading an offer is not watching a move, so it is drawn from its
+            // own window. Without any wait at all the table settled its own
+            // trades in the tick the offer was made, and an offer a person
+            // might have taken was gone before it had been drawn once.
+            if !self.beat_due(self.pace.answer_window()) {
+                return;
+            }
+
+            let from = self.state.offers[i as usize].from;
+            let takes =
+                could && self.bots[seat as usize].accepts(&self.state, seat as usize, i as usize);
+            self.own_up(seat);
+            if !takes {
                 self.answer(i, seat, Answer::No);
                 self.note(Some(seat), format!("Passed on seat {from}'s offer"));
                 // A refusal moves nothing on the board, but it is news, so the
@@ -2688,6 +2778,143 @@ mod tests {
                 .iter()
                 .all(|c| matches!(c.target(), Target::Vertex(_)))
         );
+    }
+
+    /// A model that takes `wait` milliseconds, or never has an answer.
+    struct Thinker {
+        wait: u64,
+        answers: bool,
+    }
+
+    impl carranta_llm::brain::Brain for Thinker {
+        fn answer(
+            &self,
+            ask: &carranta_llm::brain::Ask,
+            salt: u64,
+        ) -> Result<carranta_llm::brain::Reply, carranta_llm::brain::Fault> {
+            std::thread::sleep(std::time::Duration::from_millis(self.wait));
+            if !self.answers {
+                return Err(carranta_llm::brain::Fault::Miss("no".into()));
+            }
+            let mut rng = Rng::new(salt);
+            let mut weigh = |n: usize| {
+                (0..n)
+                    .map(|_| f64::from(rng.below(Stream::Dice, 100) + 1))
+                    .collect()
+            };
+            Ok(carranta_llm::brain::Reply {
+                weights: ask
+                    .questions
+                    .iter()
+                    .map(|q| weigh(q.options.len()))
+                    .collect(),
+                tokens: 1,
+            })
+        }
+        fn spent(&self) -> f64 {
+            0.0
+        }
+    }
+
+    fn with_thinker(s: &mut Session, seat: u8, wait: u64, answers: bool) {
+        let service = carranta_llm::live::Service::new(1.0, None, move |_| {
+            std::sync::Arc::new(Thinker { wait, answers })
+        });
+        s.seat_model(seat, RemoteSeat::new(service, "llm-test-1.0@1", 5));
+    }
+
+    impl Session {
+        /// House bots up to the first turn with the dice rolled.
+        fn play_until_action(&mut self) {
+            let mut buf = Vec::new();
+            while !matches!(self.state.phase, Phase::Action) {
+                self.state.legal_into(&mut buf);
+                let seat = self.state.decider() as usize;
+                let a = self.bots[seat].choose(&self.state, &buf);
+                assert!(self.narrate(a));
+            }
+            self.hand_over_clock();
+        }
+    }
+
+    const STOOD_IN: &str = "Gave no answer, the house bot decided";
+
+    #[test]
+    fn a_model_plays_a_whole_game_without_the_table_ever_waiting_in_place() {
+        for answers in [true, false] {
+            let mut s = Session::new(4, 21, TradeMode::Full).with_people(&[]);
+            with_thinker(&mut s, 1, 1, answers);
+            assert_eq!(s.agent_of(1), "llm-test-1.0@1");
+            assert_eq!(s.model_seat(), Some(1));
+            let began = std::time::Instant::now();
+            while s.winner().is_none() {
+                assert!(began.elapsed().as_secs() < 60, "the game stopped moving");
+                s.tick();
+                if s.winner().is_none() {
+                    assert!(s.bot_thinking(), "the page is told to keep asking");
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                }
+            }
+            let stood_in = s.log().iter().filter(|l| l.text == STOOD_IN).count();
+            if answers {
+                assert_eq!(stood_in, 0, "every decision was the model's own");
+            } else {
+                assert!(stood_in > 20, "and the log owns up to each that was not");
+            }
+            // What was written down is a game like any other.
+            let moves = s.moves().to_vec();
+            assert!(Session::replay(4, 21, TradeMode::Full, &moves).is_some());
+        }
+    }
+
+    #[test]
+    fn a_tick_returns_at_once_while_a_model_thinks() {
+        let mut s = Session::new(4, 21, TradeMode::Full).with_people(&[]);
+        for seat in 0..4 {
+            with_thinker(&mut s, seat, 400, true);
+        }
+        let began = std::time::Instant::now();
+        for _ in 0..50 {
+            s.tick();
+        }
+        assert!(began.elapsed().as_millis() < 200, "nothing waited for it");
+        assert!(!s.started(), "and nothing was played on its behalf");
+        assert!(s.bot_thinking());
+    }
+
+    #[test]
+    fn an_offer_waits_for_the_model_it_was_put_to() {
+        // The person offers, the model thinks. The offer has to stay open and
+        // the answer has to be written down once.
+        let mut s = Session::new(4, 21, TradeMode::Full).with_people(&[]);
+        s.play_until_action();
+        let from = s.state.decider();
+        let to = (from + 1) % 4;
+        s.seat_people(&[from]);
+        with_thinker(&mut s, to, 60, true);
+        s.state.hand = [[2; 5]; 4];
+        let (mut give, mut want) = ([0; 5], [0; 5]);
+        give[0] = 1;
+        want[4] = 1;
+        let v = s.version();
+        s.propose_as(from, Some(to), give, want, v).expect("legal");
+        let said = |s: &Session| s.deals.last().map(|d| d.answers[to as usize]);
+        assert_eq!(said(&s), Some(Answer::Waiting));
+        let began = std::time::Instant::now();
+        while said(&s) == Some(Answer::Waiting) {
+            assert!(began.elapsed().as_secs() < 5);
+            s.tick();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(!s.log().iter().any(|l| l.text == STOOD_IN));
+    }
+
+    #[test]
+    fn a_table_played_out_with_a_model_at_it_still_finishes() {
+        let mut s = Session::new(4, 21, TradeMode::Full);
+        with_thinker(&mut s, 2, 10_000, true);
+        s.play_out();
+        assert!(s.winner().is_some());
     }
 
     #[test]
