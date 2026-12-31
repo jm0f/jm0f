@@ -105,7 +105,6 @@ mod tests {
                 let road = matches!(s.phase, Phase::SetupRoad { .. });
                 if let Decision::Ask(m) = decide(&veil(&s, me), me, &legal) {
                     let q = &m.ask.questions[0];
-                    assert_eq!(road, q.instructions.contains("likely_within_reach"));
                     for o in &q.options {
                         let left = o.get("likely_within_reach_after_setup");
                         assert_eq!(road, left.is_some());

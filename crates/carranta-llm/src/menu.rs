@@ -35,6 +35,7 @@ use carranta_core::topology::{
 use serde_json::{Value, json};
 
 use crate::brain::{Ask, Question};
+use crate::race;
 use crate::reach;
 
 /// Raise this whenever a word, a fact or the shortlist changes. It is the
@@ -42,12 +43,13 @@ use crate::reach;
 /// different player and must not share a record with this one.
 ///
 /// 2 tells a setup road what it is likely to reach once everybody has placed.
-pub const PROMPT_VERSION: u32 = 2;
+/// 3 tells every setup placement how soon it is likely to lead to ten points.
+pub const PROMPT_VERSION: u32 = 3;
 
 /// How many offers are put in front of the model.
 const SHORTLIST: usize = 12;
 
-const NAMES: [&str; 5] = ["brick", "wood", "wool", "wheat", "ore"];
+pub(crate) const NAMES: [&str; 5] = ["brick", "wood", "wool", "wheat", "ore"];
 
 const BUILDS: [(&str, [u8; 5], f64); 4] = [
     ("road", ROAD_COST, 1.0),
@@ -122,6 +124,17 @@ pub enum Decision {
 }
 
 impl Menu {
+    /// The question of a menu with a single kind of move, and its moves.
+    pub(crate) fn only_question(&mut self) -> (&mut Question, &[Action]) {
+        debug_assert!(!self.leveled && self.groups.len() == 1);
+        (&mut self.ask.questions[0], &self.groups[0].actions)
+    }
+
+    /// The moves of the first kind on offer, which in the setup is all of them.
+    pub(crate) fn first_moves(&self) -> &[Action] {
+        &self.groups[0].actions
+    }
+
     /// The move the weights add up to.
     pub fn pick(&self, weights: &[Vec<f64>]) -> Option<Action> {
         let g = if self.leveled {
@@ -151,6 +164,27 @@ pub fn top(w: &[f64]) -> Option<usize> {
 
 /// Write out the decision in front of `me`.
 pub fn decide(s: &State, me: usize, legal: &[Action]) -> Decision {
+    let mut d = outline(s, me, legal);
+    if let Decision::Ask(m) = &mut d
+        && reach::setting_up(s)
+    {
+        let (q, actions) = m.only_question();
+        race::tell(s, me, actions, q);
+    }
+    d
+}
+
+/// What [`decide`] adds to the question of a setup position, given the moves of
+/// its [`outline`] in order. Nothing in any other position.
+pub fn complete(s: &State, me: usize, actions: &[Action], ask: &mut Ask) {
+    if reach::setting_up(s) {
+        race::tell(s, me, actions, &mut ask.questions[0]);
+    }
+}
+
+/// The decision without the estimates that take time to make, for a caller that
+/// must not be kept waiting. It has to [`complete`] the question before asking.
+pub fn outline(s: &State, me: usize, legal: &[Action]) -> Decision {
     let mut groups: Vec<(Kind, Vec<Action>)> = Vec::new();
     let mut offers = Vec::new();
     for &a in legal {
@@ -363,7 +397,7 @@ fn pips(number: u8) -> u32 {
 }
 
 /// Rolls per 36 that pay each resource, as if the robber were nowhere.
-fn production(s: &State, p: usize) -> [u32; 5] {
+pub(crate) fn production(s: &State, p: usize) -> [u32; 5] {
     let mut out = [0; 5];
     for h in 0..HEX_COUNT {
         if let Some(r) = s.terrain[h].yields() {

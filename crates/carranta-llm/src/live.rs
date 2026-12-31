@@ -23,6 +23,7 @@ use carranta_core::state::{Offer, State};
 
 use crate::brain::{Ask, Brain, Fault};
 use crate::menu::{self, Decision, Menu};
+use crate::reach;
 use crate::veil::veil;
 
 /// How long a table waits for one answer before the stand-in gives it.
@@ -35,6 +36,10 @@ const PAUSE: Duration = Duration::from_secs(600);
 
 /// Questions out at once over all tables. Each is a thread.
 const IN_FLIGHT: usize = 8;
+
+/// What a setup question still has to be completed from, which takes too long to
+/// do while the server holds its tables: the position, the seat and the moves.
+type Setup = (State, usize, Vec<Action>);
 
 /// Makes a brain that may spend so many dollars.
 type Maker = Box<dyn Fn(f64) -> Arc<dyn Brain> + Send + Sync>;
@@ -142,9 +147,17 @@ impl Service {
     }
 
     /// One question, answered on the calling thread.
-    fn answer(&self, ask: &Ask, salt: u64) -> Result<Vec<Vec<f64>>, String> {
+    fn answer(
+        &self,
+        mut ask: Ask,
+        setup: Option<Setup>,
+        salt: u64,
+    ) -> Result<Vec<Vec<f64>>, String> {
         let brain = self.current(today())?;
-        let got = brain.answer(ask, salt);
+        if let Some((s, me, moves)) = setup {
+            menu::complete(&s, me, &moves, &mut ask);
+        }
+        let got = brain.answer(&ask, salt);
         let mut l = self.ledger.lock().unwrap();
         // Written under the lock, so two answers landing together cannot leave
         // the smaller sum on disk.
@@ -171,7 +184,7 @@ impl Service {
     }
 
     /// Ask on a thread of its own. Nothing arrives if there is no answer.
-    fn ask(self: &Arc<Self>, ask: Ask, salt: u64) -> Receiver<Vec<Vec<f64>>> {
+    fn ask(self: &Arc<Self>, ask: Ask, setup: Option<Setup>, salt: u64) -> Receiver<Vec<Vec<f64>>> {
         let (tx, rx) = channel();
         if self.out.fetch_add(1, Ordering::SeqCst) >= IN_FLIGHT {
             self.out.fetch_sub(1, Ordering::SeqCst);
@@ -179,7 +192,7 @@ impl Service {
         }
         let me = self.clone();
         let started = std::thread::Builder::new().spawn(move || {
-            let got = me.answer(&ask, salt);
+            let got = me.answer(ask, setup, salt);
             me.out.fetch_sub(1, Ordering::SeqCst);
             if let Ok(w) = got {
                 // Nobody listening means the table moved on, which is fine.
@@ -216,6 +229,7 @@ enum Said {
 struct Waiting {
     key: Key,
     since: Instant,
+    patience: Duration,
     answer: Receiver<Vec<Vec<f64>>>,
     /// What the weights are about; `None` for an offer, where they are yes/no.
     menu: Option<Box<Menu>>,
@@ -282,7 +296,8 @@ impl RemoteSeat {
         }
         if !self.asking(key) {
             let me = state.decider() as usize;
-            match menu::decide(&veil(state, me), me, legal) {
+            let seen = veil(state, me);
+            match menu::outline(&seen, me, legal) {
                 Decision::Forced(a) => {
                     self.held = Some((key, Said::Move(a)));
                     return true;
@@ -295,7 +310,9 @@ impl RemoteSeat {
                             questions: Vec::new(),
                         },
                     );
-                    self.start(key, ask, Some(m));
+                    let setup =
+                        reach::setting_up(&seen).then(|| (seen, me, m.first_moves().to_vec()));
+                    self.start(key, ask, setup, Some(m));
                 }
             }
         }
@@ -316,7 +333,7 @@ impl RemoteSeat {
         }
         if !self.asking(key) {
             let ask = menu::answer_offer(&veil(state, seat), seat, offer);
-            self.start(key, ask, None);
+            self.start(key, ask, None, None);
         }
         self.collect(state, &[], Some((seat, offer)))
     }
@@ -329,7 +346,7 @@ impl RemoteSeat {
         self.waiting.as_ref().is_some_and(|w| w.key == key)
     }
 
-    fn start(&mut self, key: Key, ask: Ask, menu: Option<Box<Menu>>) {
+    fn start(&mut self, key: Key, ask: Ask, setup: Option<Setup>, menu: Option<Box<Menu>>) {
         self.salt = self
             .salt
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -337,7 +354,9 @@ impl RemoteSeat {
         self.waiting = Some(Waiting {
             key,
             since: Instant::now(),
-            answer: self.service.ask(ask, self.salt),
+            // The estimates come before the question, and nobody is mid-turn yet.
+            patience: self.patience * if setup.is_some() { 2 } else { 1 },
+            answer: self.service.ask(ask, setup, self.salt),
             menu,
         });
     }
@@ -349,7 +368,7 @@ impl RemoteSeat {
         };
         let weights = match w.answer.try_recv() {
             Ok(weights) => Some(weights),
-            Err(TryRecvError::Empty) if w.since.elapsed() < self.patience => return false,
+            Err(TryRecvError::Empty) if w.since.elapsed() < w.patience => return false,
             Err(_) => None,
         };
         let said = weights.and_then(|x| match &w.menu {
@@ -474,6 +493,8 @@ mod tests {
         let s = State::new(4, 3);
         let mut legal = Vec::new();
         s.legal_into(&mut legal);
+        // A few places are enough, and quick to estimate.
+        legal.truncate(4);
         (s, legal)
     }
 
@@ -506,6 +527,35 @@ mod tests {
         assert_eq!(seat.choose(&state, &legal), *legal.last().unwrap());
         assert!(seat.stood_in().is_none());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    /// Keeps the question it was asked.
+    struct Keeps(Arc<Mutex<Option<Ask>>>);
+
+    impl Brain for Keeps {
+        fn answer(&self, ask: &Ask, _: u64) -> Result<Reply, Fault> {
+            *self.0.lock().unwrap() = Some(ask.clone());
+            Err(Fault::Miss("only looking".into()))
+        }
+        fn spent(&self) -> f64 {
+            0.0
+        }
+    }
+
+    #[test]
+    fn a_setup_question_is_completed_away_from_the_table() {
+        let asked = Arc::new(Mutex::new(None));
+        let kept = asked.clone();
+        let s = Service::new(1.0, None, move |_| Arc::new(Keeps(kept.clone())));
+        let mut seat = RemoteSeat::new(s, "llm-test@1", 1).with_patience(Duration::from_secs(60));
+        let (state, legal) = opening();
+        until(|| seat.ready_move(&state, &legal));
+        let got = asked.lock().unwrap().take().unwrap();
+        let Decision::Ask(whole) = menu::decide(&veil(&state, 0), 0, &legal) else {
+            panic!("four places to choose from");
+        };
+        assert_eq!(format!("{got:?}"), format!("{:?}", whole.ask));
+        assert!(format!("{got:?}").contains("race_to_10_points"));
     }
 
     #[test]
@@ -599,12 +649,12 @@ mod tests {
         };
         let (s, calls) = service(0, None, 0.03, Some(file.clone()));
         for i in 0..6 {
-            let _ = s.answer(&ask(), i);
+            let _ = s.answer(ask(), None, i);
         }
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         let (again, calls) = service(0, None, 0.03, Some(file.clone()));
         assert!(
-            again.answer(&ask(), 0).is_err(),
+            again.answer(ask(), None, 0).is_err(),
             "the same day, the same money"
         );
         assert_eq!(calls.load(Ordering::SeqCst), 0);

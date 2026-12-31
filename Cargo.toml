@@ -19,6 +19,15 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 
+# The tests play whole games and estimate whole openings, which unoptimized takes
+# minutes. Overflow checks and debug assertions stay on.
+[profile.dev.package.carranta-core]
+opt-level = 2
+[profile.dev.package.carranta-bot]
+opt-level = 2
+[profile.dev.package.carranta-llm]
+opt-level = 2
+
 # Benchmarks and profiling runs use this: release codegen, but with debug
 # symbols so perf/samply can attribute time to source lines.
 [profile.bench]

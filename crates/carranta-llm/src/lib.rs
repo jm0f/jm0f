@@ -21,5 +21,6 @@ pub mod jev;
 pub mod live;
 pub mod menu;
 pub mod policy;
+mod race;
 mod reach;
 pub mod veil;

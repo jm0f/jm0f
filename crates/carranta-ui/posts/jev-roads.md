@@ -10,6 +10,8 @@ summary: We tried three new ways of asking Jev for its opening moves. Only one h
 - **Two other ideas did nothing.** Adding look-ahead to every opening question didn’t help, and neither did asking for a better balance between production and variety.
 - **It’s a small gain, and it’s live.** It amounts to one or two extra wins per 100 games in our test.
 
+*Update: Jev’s opening questions have since changed again, for a much larger gain. [Read what we changed](/blog/jev-race).*
+
 ## Why we looked at Jev’s openings
 
 Jev is a general decision model that was never trained on Carranta. For every move, we describe the position and the options in words and numbers, and Jev picks one. In [our first test](/blog/jev-and-luna) it won 47% of 100 games against three copies of our strongest bot, bot 1798.
