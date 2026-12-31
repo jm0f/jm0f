@@ -4691,9 +4691,9 @@ function drawPrompt(v) {
   // A deal of yours closes itself once it is answered, either way.
   //
   // Somebody took it: the cards have moved, the hand shows it and the log names
-  // who took it. Everybody turned it down: that is the round of replies
-  // finished, and the log has all three. Either way the question is closed, and
-  // a card that stays up after it has been answered is a card asking nothing.
+  // who took it. Everybody turned it down: nothing moved, so the card is the
+  // only place that says so, and it stays up long enough to be read. Closing it
+  // on the last answer meant the last "declined" was never drawn at all.
   //
   // Until then it stands, which is the whole point of it: an offer used to go
   // on the table and say nothing back, so you got a result or you got silence
@@ -4701,7 +4701,8 @@ function drawPrompt(v) {
   const answered = o => (o.answers || []).length > 0
     && (o.answers.some(a => a.said === 'yes')
       || o.answers.every(a => a.said !== 'waiting'));
-  const mine = v.offers.filter(o => o.mine && !answered(o)
+  const refused = refusalsToRead(v);
+  const mine = v.offers.filter(o => o.mine && (!answered(o) || refused.has(o))
     && (o.live || (o.answers || []).some(a => a.said !== 'waiting')));
   // An offer counts as put to you if your seat is on its answer row, which is
   // R-7.3 and nothing to do with your hand. One you cannot cover still appears,
@@ -4718,8 +4719,9 @@ function drawPrompt(v) {
     // means it cannot belong to any of them, so it stays the accent.
     const asking = [...new Set(asked.map(o => o.from))];
     if (asking.length === 1) box.style.setProperty('--rule', COLOURS[asking[0]]);
-    headFor(box)(asked.length ? 'On the table' : 'Your offer', false);
-    renderOffers(v, box, shown, decline);
+    headFor(box)(asked.length ? 'On the table'
+      : shown.every(o => refused.has(o)) ? 'Nobody took it' : 'Your offer', false);
+    renderOffers(v, box, shown, decline, refused);
   }
 
   host.hidden = !host.firstChild;
@@ -4867,7 +4869,39 @@ function declineTheOffers(v, decline) {
   return act(decline.i);
 }
 
-function renderOffers(v, host, offers, decline) {
+// Your offers that everybody has turned down, for as long as that is news.
+//
+// Timed from when this page first drew the last answer, since that is what is
+// being read. An offer has no name of its own, so it is known by what it says,
+// and by which of several saying the same thing it is.
+const REFUSED_FOR = 4000;
+const refusedAt = new Map();
+let refusedTimer = 0;
+function refusalsToRead(v) {
+  const now = performance.now();
+  const seen = new Set();
+  const fresh = new Set();
+  let next = Infinity;
+  (v.offers || []).forEach(o => {
+    if (!o.mine) return;
+    const says = JSON.stringify([o.to, o.give, o.want]);
+    let key = says;
+    for (let n = 2; seen.has(key); n++) key = `${says} ${n}`;
+    seen.add(key);
+    const answers = o.answers || [];
+    if (!answers.length || !answers.every(a => a.said === 'no')) return;
+    if (!refusedAt.has(key)) refusedAt.set(key, now);
+    const left = REFUSED_FOR - (now - refusedAt.get(key));
+    if (left > 0) { fresh.add(o); next = Math.min(next, left); }
+  });
+  // The turn takes its offers with it, and the same offer next turn is news.
+  [...refusedAt.keys()].forEach(k => { if (!seen.has(k)) refusedAt.delete(k); });
+  clearTimeout(refusedTimer);
+  if (next < Infinity) refusedTimer = setTimeout(() => renderPrompt(view), next + 5);
+  return fresh;
+}
+
+function renderOffers(v, host, offers, decline, refused) {
   offers.forEach(o => {
     const d = document.createElement('div');
     d.className = 'offer';
@@ -4876,7 +4910,7 @@ function renderOffers(v, host, offers, decline) {
     // what walks the eye from who asked to the buttons that answer them. A
     // deal that has left the table is not waiting on anything, so it holds
     // still: motion on a settled row would keep asking a closed question.
-    if (o.live) d.appendChild(pixelLoader(COLOURS[o.from]));
+    if (o.live && !refused.has(o)) d.appendChild(pixelLoader(COLOURS[o.from]));
     else d.appendChild(el2('span', { class: 'dot', style: `background:${COLOURS[o.from]}` }));
     const who = document.createElement('span');
     who.className = 'who';
@@ -4915,7 +4949,7 @@ function renderOffers(v, host, offers, decline) {
   // offer at once, so it is last and says how far it reaches.
   const row = document.createElement('div');
   row.className = 'offerActions';
-  offers.forEach(o => {
+  offers.filter(o => !refused.has(o)).forEach(o => {
     const c = v.choices.find(x => x.label === `Accept offer ${o.i}` || x.label === `Withdraw offer ${o.i}`);
     if (c) {
       const b = document.createElement('button');
@@ -4923,7 +4957,7 @@ function renderOffers(v, host, offers, decline) {
       // Named when there is more than one to tell apart, bare when there is
       // not: "accept Ines" beside a single offer says nothing the offer above
       // it has not already said.
-      const many = offers.length > 1;
+      const many = offers.filter(x => !refused.has(x)).length > 1;
       b.textContent = o.mine
         ? (many ? `withdraw ${cardsShort(v, o.give)}` : 'withdraw')
         : (many ? `accept ${seatName(v, o.from)}` : 'accept');

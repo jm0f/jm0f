@@ -504,12 +504,16 @@ impl Table {
     /// What a page has seen, as one number.
     ///
     /// The version and the pulse together, because a move bumps the version
-    /// through the session without going near the table.
+    /// through the session without going near the table. And the length of the
+    /// record, because a person turning an offer down moves nothing and leaves
+    /// the version alone, so that nobody else's click goes stale over it, but
+    /// whoever made the offer is waiting to see the answer.
     fn seen_mark(&self) -> u64 {
         self.session
             .version()
             .wrapping_mul(1_000_003)
             .wrapping_add(self.pulse)
+            .wrapping_add(self.session.moves().len() as u64)
     }
 
     /// The seats a person is sitting in, in seat order.
@@ -5106,6 +5110,94 @@ mod tests {
             "and said so: a screen that changes under you without saying why is \
              the worst version of this"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_persons_no_reaches_whoever_made_the_offer() {
+        // A bot's refusal bumped the version and a person's did not, so the
+        // page of whoever made the offer was not told until the hold ran out,
+        // twenty seconds later, or until something else happened.
+        let dir = std::env::temp_dir().join(format!("carranta-no-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = listener.local_addr().expect("bound").port();
+        let server: &'static Server =
+            Box::leak(Box::new(Server::new(4, 63, TradeMode::Full, &dir)));
+        std::thread::spawn(move || server.serve(listener));
+
+        let keys = ["hostkey000000000", "guestkey00000000"];
+        keys.iter().for_each(|k| server.knows(k));
+        let id = server.deal("seats=4&name=Marta&pace=instant", keys[0]);
+        assert!(server.sit(&id, keys[1], "Vidal").is_some());
+        assert!(server.begin(&id));
+
+        // Play on until one of the two can offer the other something, which is
+        // whoever holds a card once the dice are thrown.
+        let (asker, asked, mark) = {
+            let mut tables = server.tables.lock().unwrap();
+            let t = tables.iter_mut().find(|t| t.id == id).expect("dealt");
+            let seats = keys.map(|k| t.seat_of(k).expect("seated"));
+            (0..500)
+                .find_map(|_| {
+                    // A bot's offer holds the table until it is answered.
+                    for s in seats {
+                        let asked = t.session.choices_for(s);
+                        let no = asked
+                            .iter()
+                            .position(|c| *c == crate::game::Choice::Decline);
+                        if let Some(no) = no {
+                            let v = t.session.version();
+                            t.session.act_as(s, no, v).expect("declines");
+                        }
+                    }
+                    let me = t.session.state().decider();
+                    let Some(i) = seats.iter().position(|&s| s == me) else {
+                        // The draw can put a bot first, and it moves when asked.
+                        t.session.tick();
+                        return None;
+                    };
+                    let hand = t.session.state().hand[me as usize];
+                    let v = t.session.version();
+                    if let Some(r) = hand.iter().position(|&n| n > 0) {
+                        let (mut give, mut want) = ([0; 5], [0; 5]);
+                        give[r] = 1;
+                        want[(r + 1) % 5] = 1;
+                        let to = Some(seats[1 - i]);
+                        if t.session.propose_as(me, to, give, want, v).is_ok() {
+                            return Some((keys[i], seats[1 - i], t.seen_mark()));
+                        }
+                    }
+                    t.session.act_as(me, 0, v).expect("playable");
+                    None
+                })
+                .expect("somebody gets to offer")
+        };
+
+        let held = {
+            let id = id.clone();
+            std::thread::spawn(move || get(port, &format!("/{id}/api/state?since={mark}"), asker))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!held.is_finished(), "nobody has answered yet");
+        let since = std::time::Instant::now();
+        {
+            let mut tables = server.tables.lock().unwrap();
+            let t = tables.iter_mut().find(|t| t.id == id).expect("dealt");
+            let v = t.session.version();
+            let no = t.session.choices_for(asked);
+            let no = no.iter().position(|c| *c == crate::game::Choice::Decline);
+            t.session
+                .act_as(asked, no.expect("was asked"), v)
+                .expect("declines");
+            assert_eq!(t.session.version(), v, "and nobody else's click goes stale");
+        }
+        let body = held.join().expect("the held request finished");
+        assert!(
+            since.elapsed() < HOLD / 4,
+            "told at once, not when the hold ran out"
+        );
+        assert!(body.contains("\"said\":\"no\""), "and told what was said");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
