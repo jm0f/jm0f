@@ -83,7 +83,7 @@ pub fn index(who: &Who) -> String {
     );
     b.push_str(
         "<h1 class=\"head\">Blog</h1><div class=\"tw\"><table class=\"posts\">\
-         <thead><tr><th></th><th>published</th><th></th></tr></thead><tbody>",
+         <thead><tr><th>post</th><th>published</th><th></th></tr></thead><tbody>",
     );
     for p in posts() {
         let _ = write!(

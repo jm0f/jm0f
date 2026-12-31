@@ -2365,6 +2365,7 @@ const sound = {
   ended: false,
   seed: null,
   version: null,
+  said: null,
   // Whether a payload has been read at all yet. One flag for all three
   // readers, because they run in a fixed order and each was otherwise using
   // its own state as the marker: the turn reader seeded itself first, which
@@ -2396,6 +2397,53 @@ function playSound(name) {
     const p = shot.play();
     if (p && p.catch) p.catch(() => {});
   } catch (e) { /* no audio here, and nothing to do about it */ }
+}
+
+// Somebody else saying something: two soft notes going up. Made here rather
+// than carried as a file, and its own sound rather than one of the others,
+// because every one of those already says something about the game.
+//
+// The context is made on the first remark and kept. A browser may hand it over
+// asleep until the page has been touched, hence the `resume`.
+let chime = null;
+function playChime() {
+  if (!sound.on) return;
+  try {
+    chime = chime || new (window.AudioContext || window.webkitAudioContext)();
+    if (chime.state !== 'running') chime.resume().catch(() => {});
+    [[587, 0], [880, .09]].forEach(([pitch, wait]) => {
+      const at = chime.currentTime + wait;
+      const note = chime.createOscillator();
+      const loud = chime.createGain();
+      note.type = 'sine';
+      note.frequency.value = pitch;
+      // Eased in and out: a note cut off square ends in a click.
+      loud.gain.setValueAtTime(.0001, at);
+      loud.gain.exponentialRampToValueAtTime(.16, at + .012);
+      loud.gain.exponentialRampToValueAtTime(.0001, at + .22);
+      note.connect(loud).connect(chime.destination);
+      note.start(at);
+      note.stop(at + .24);
+    });
+  } catch (e) { /* no audio here, and nothing to do about it */ }
+}
+
+// What has been said since the last read, by anybody but you.
+//
+// Found by lining the two lists up rather than by counting: the server keeps
+// only so many lines, so on a talkative table the oldest falls off as the newest
+// arrives and the count stops moving. By the words alone, because dealing can
+// move everybody to another seat and that is not a remark.
+//
+// Silent on the first read, like the log.
+function soundTheTalk(v) {
+  const talk = v.talk || [];
+  const before = sound.said;
+  sound.said = talk.map(t => t.said);
+  if (sound.first || !before) return;
+  let gone = 0;
+  while (before.slice(gone).some((said, i) => said !== sound.said[i])) gone++;
+  if (talk.slice(before.length - gone).some(t => t.seat !== v.you)) playChime();
 }
 
 // Sound whatever the log has gained since it was last read.
@@ -2520,6 +2568,7 @@ function render() {
   soundTheTurn(v);
   soundTheLog(v);
   soundTheEnd(v);
+  soundTheTalk(v);
   sound.first = false;
   const how = v.calledOnTime ? ' on time, most points showing' : '';
   const turn = v.winner !== null
