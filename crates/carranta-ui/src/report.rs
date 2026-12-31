@@ -91,15 +91,13 @@ fn row(cells: &[String], head: bool) -> String {
 /// somebody noticing.
 /// The tab icon, as the board page carries it.
 ///
-/// A hex, inline, because there is no request to make for it: the board page has
-/// had this for as long as it has existed and the server-rendered pages had
-/// nothing, so every visit to the home page or a report asked for
-/// `/favicon.ico`, got a 404, and put it in the console. The same markup on both
-/// sides rather than a file to keep in step with itself.
-pub(crate) const ICON: &str = "<link rel=\"icon\" href=\"data:image/svg+xml,\
-     %3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E\
-     %3Cpolygon points='16,2 29,9 29,23 16,30 3,23 3,9' fill='%23E8542F'/%3E\
-     %3C/svg%3E\">";
+/// Files rather than a drawing in the link, which is what this used to be: not
+/// every browser takes an inline SVG for a tab icon, and Safari showed a grey
+/// letter in its place. The server answers all three, `/favicon.ico` also for
+/// the pages with no markup to say so.
+pub(crate) const ICON: &str = "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"16x16 32x32 48x48\">\
+     <link rel=\"icon\" type=\"image/png\" sizes=\"192x192\" href=\"/icon-192.png\">\
+     <link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">";
 
 pub(crate) fn masthead(context: &str, links: &[(&str, &str)]) -> String {
     masthead_as(
@@ -5215,8 +5213,9 @@ mod tests {
             assert!(PAGE.contains(rule), "the board styles {rule}");
         }
         // Both carry the tab icon, which only the board used to.
-        assert!(PAGE.contains("rel=\"icon\""));
-        assert!(ICON.contains("rel=\"icon\""));
+        for link in ICON.split_inclusive('>') {
+            assert!(PAGE.contains(link), "the board has {link}");
+        }
     }
 
     #[test]

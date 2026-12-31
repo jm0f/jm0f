@@ -150,6 +150,33 @@ const FONTS: [(&str, &[u8]); 3] = [
     ),
 ];
 
+/// The tab icon, at the addresses browsers ask for whether or not a page says so.
+///
+/// The hex the mark is drawn from, in the primary. The Apple one is on the
+/// card's paper, because a phone fills what is transparent with black.
+const ICONS: [(&str, &str, &[u8]); 4] = [
+    (
+        "/favicon.ico",
+        "image/x-icon",
+        include_bytes!("../assets/icons/favicon.ico"),
+    ),
+    (
+        "/icon-192.png",
+        "image/png",
+        include_bytes!("../assets/icons/icon-192.png"),
+    ),
+    (
+        "/apple-touch-icon.png",
+        "image/png",
+        include_bytes!("../assets/icons/apple-touch-icon.png"),
+    ),
+    (
+        "/apple-touch-icon-precomposed.png",
+        "image/png",
+        include_bytes!("../assets/icons/apple-touch-icon.png"),
+    ),
+];
+
 /// Three sounds, carried in the binary like everything else.
 ///
 /// All by Kenney and all CC0, which is why they can be in the repository: the
@@ -2345,6 +2372,7 @@ impl Server {
         let anonymous = path.starts_with("/art/")
             || path.starts_with("/font/")
             || path.starts_with("/sound/")
+            || ICONS.iter().any(|(at, _, _)| *at == path)
             // And the health check, which is the same argument turned up: a
             // host asks it every few seconds for the life of the deployment, so
             // enrolling on it would mean a new person every few seconds for
@@ -2759,6 +2787,12 @@ impl Server {
                     Some((_, body)) => respond_kept(&mut stream, "image/svg+xml", body.as_bytes()),
                     None => respond(&mut stream, 404, "text/plain", b"not found"),
                 }
+            }
+            // Kept for a day rather than for ever: the address cannot change
+            // with the drawing, since it is the browser that picks it.
+            ("GET", p) if ICONS.iter().any(|(at, _, _)| *at == p) => {
+                let (_, kind, bytes) = ICONS.iter().find(|(at, _, _)| *at == p).expect("matched");
+                respond_with_cache(&mut stream, 200, kind, bytes, "", "public, max-age=86400")
             }
             ("GET", p) if p.starts_with("/font/") => {
                 let name = p.trim_start_matches("/font/").trim_end_matches(".woff2");
@@ -6650,6 +6684,35 @@ mod tests {
         // From the front page and from the board, signed out.
         assert!(get(port, "/", "").contains("href=\"/blog\">Blog</a>"));
         assert!(PAGE.contains("href=\"/blog\">Blog</a>"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_tab_icon_is_a_file_and_fetching_it_makes_nobody() {
+        let dir = std::env::temp_dir().join(format!("carranta-icon-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = listener.local_addr().expect("bound").port();
+        let server: &'static Server = Box::leak(Box::new(Server::new(4, 7, TradeMode::Full, &dir)));
+        std::thread::spawn(move || server.serve(listener));
+
+        for (at, kind, bytes) in ICONS {
+            // Read as bytes: an image is not text.
+            let mut asked = TcpStream::connect(("127.0.0.1", port)).expect("connects");
+            write!(
+                asked,
+                "GET {at} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            )
+            .expect("asks");
+            let mut got = Vec::new();
+            asked.read_to_end(&mut got).expect("answers");
+            assert!(got.ends_with(bytes), "{at} arrives whole");
+            let head = String::from_utf8_lossy(&got[..got.len() - bytes.len()]).into_owned();
+            assert!(head.starts_with("HTTP/1.1 200 OK"), "{at}: {head}");
+            assert!(head.contains(&format!("Content-Type: {kind}")), "{head}");
+            assert!(!head.contains("Set-Cookie"), "{at} asks for nothing");
+        }
+        assert!(server.people.all().is_empty(), "an icon is not a visitor");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
