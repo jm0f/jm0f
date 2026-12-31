@@ -194,6 +194,11 @@ const EXTRA: &str = "
 .blog article .tw { margin: 1.2rem 0; }
 .blog article td { vertical-align: top; }
 .blog td code { white-space: nowrap; font-size: 13px; }
+.blog pre { margin: 1.2rem 0; padding: clamp(12px, 2vw, 18px);
+            border: 1px solid var(--border); border-radius: var(--radius-md);
+            background: rgba(107, 91, 76, .07); }
+.blog pre code { font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap;
+                 overflow-wrap: anywhere; }
 .blog figure { margin: 1.4rem 0; padding: clamp(14px, 2.4vw, 22px);
                border: 1px solid var(--border); border-radius: var(--radius-md); }
 .blog figure svg { display: block; width: 100%; height: auto; }

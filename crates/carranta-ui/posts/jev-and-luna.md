@@ -35,6 +35,60 @@ Carranta is a four-player game of dice, trading, building and hidden cards. The 
 
 For every decision, our software listed the legal moves with their computed consequences, such as how often a location produces. Trade offers were cut to a shortlist of at most 12. The models received only what a person in that chair could know. Forced moves were played without asking.
 
+Here is a real question from Jev’s games against bot 1798, shortened. Jev has 9 points and needs one more to win. Opponent C offers a brick for its wheat.
+
+```json
+{
+  "model": "jev-1.16.0",
+  "state": {
+    "moment": "a turn after the dice, when building and trading happen",
+    "you": {
+      "points": 9,
+      "hand": "1 brick, 1 wood, 1 wheat",
+      "next_builds": {
+        "can_build": ["road"],
+        "close_to": ["development card, still needs 1 wool, 1 ore"]
+      }
+    },
+    "opponents_in_turn_order": [
+      {
+        "name": "opponent C",
+        "points_showing": 5,
+        "likely_hand": "1 brick, 1 wool"
+      }
+    ]
+  },
+  "questions": {
+    "q0_0": {
+      "type": "choice",
+      "instructions": "opponent C offers `you` a trade. Should `you` take it? A good trade brings `you` closer to building something useful, and does not help an opponent who is close to winning more than it helps `you`.",
+      "criteria": {
+        "option_001": {
+          "answer": "take the trade",
+          "you_hand_over": "1 wheat",
+          "you_receive": "1 brick",
+          "your_hand_afterwards": {
+            "can_build": ["road"],
+            "close_to": []
+          }
+        },
+        "option_002": {
+          "answer": "refuse the trade",
+          "your_hand_stays": {
+            "can_build": ["road"],
+            "close_to": ["development card, still needs 1 wool, 1 ore"]
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+Jev refused, with a probability of 86% against 14% for taking the trade.
+
+We left out the other two opponents, what the trade would leave opponent C with, a short summary of the rules, details such as production and ports, and the second copy of the question described below. The full version also says that the rules match those of a well-known published board game, so the models could draw on anything they already knew about it.
+
 Both models got the same wording, facts and shortlist rules; only the format each interface requires differed. In all 95 openings we could compare from the solo tests, the first question was identical in content.
 
 ### Guarding against order bias
