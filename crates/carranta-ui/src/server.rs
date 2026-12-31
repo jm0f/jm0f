@@ -6688,6 +6688,32 @@ mod tests {
     }
 
     #[test]
+    fn space_never_spends_a_card() {
+        // The page decides, so this reads the page: the key answers three
+        // things, in this order, and none of them costs anybody anything.
+        let from = PAGE.find("function whatSpaceAnswers").expect("the key");
+        let body = &PAGE[from..from + PAGE[from..].find("\n}\n").expect("ends")];
+        let says: Vec<&str> = body
+            .split("say: '")
+            .skip(1)
+            .filter_map(|s| s.split('\'').next())
+            .collect();
+        assert_eq!(says, ["decline", "roll", "end"]);
+        // It asks again when it was only late, which it knows by these words.
+        assert!(PAGE.contains(&format!("MOVED_ON = '{}'", refusal(&Refused::Stale))));
+        // And ending a turn waits for whatever is half done.
+        for held in [
+            "prompt.mode",
+            "building",
+            "canCancel",
+            "o.mine && o.live",
+            "a.said",
+        ] {
+            assert!(body.contains(held), "{held} holds the turn open");
+        }
+    }
+
+    #[test]
     fn the_tab_icon_is_a_file_and_fetching_it_makes_nobody() {
         let dir = std::env::temp_dir().join(format!("carranta-icon-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

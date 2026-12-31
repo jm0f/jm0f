@@ -916,6 +916,21 @@
     font-size: .86em;
   }
   .act svg { width: 1.5em; height: 1.5em; fill: currentColor; }
+  /* The key, on the button it would press. It stands where the drawing was and
+     is exactly as tall, so nothing beside it moves, and it is only shown where
+     there is a keyboard to press it on. */
+  @media (hover: hover) and (pointer: fine) {
+    .spaceKey::after {
+      content: 'space'; margin-left: .6em; padding: 0 .4em; border-radius: .35em;
+      border: 1px solid currentColor; font-size: .85em; font-weight: 500;
+      opacity: .8;
+    }
+    .act.spaceKey svg { display: none; }
+    .act.spaceKey::after {
+      order: -1; box-sizing: border-box; height: 1.5em; margin: 0;
+      display: flex; align-items: center; font-size: 1em; line-height: 1;
+    }
+  }
   /* Two by two, the same block the actions beside it make, and the same button
      in it. Three pieces in four places leaves one empty, which is the price of
      the two sections reading as one pair of blocks rather than as a column and
@@ -1361,6 +1376,9 @@
   .cardRun { display: inline-flex; vertical-align: -.42em; margin: 0 .12em; }
   .cardRun .rcard.mini + .rcard.mini { margin-left: -.42em; }
   /* Every answer to the card, in one row along its foot. */
+  /* Two ways on from a finished game, one under the other, the same distance
+     apart as the answers to an offer. */
+  .overActions { display: grid; gap: 6px; }
   .offerActions { display: flex; flex-wrap: wrap; gap: 6px; }
   .offerActions button { flex: 1 1 auto; justify-content: center; text-align: center; }
   /* The round of replies to one offer. Small and quiet: it is the state of a
@@ -3249,11 +3267,14 @@ function renderActions(v) {
     if (!live) b.setAttribute('aria-disabled', 'true');
     // A shortcut nobody is told about is a shortcut nobody uses, and the
     // tooltip is where this page already answers "what does this do".
-    const key = live && s.g === 'roll' ? ' · space' : '';
+    const keyed = s.g === 'roll' || s.g === 'end';
+    if (keyed) b.dataset.answers = s.g;
+    const key = live && keyed ? ' · space' : '';
     b.setAttribute('data-tip', live ? s.label + key : (s.why || 'not now'));
     b.onclick = () => {
       if (!live) return;
-      if (s.c) act(s.c.i);
+      if (ANSWERS[s.g]) answerTable(s.g);
+      else if (s.c) act(s.c.i);
       else if (s.open) openPrompt('compose');
       else openPrompt('pick', {
         title: s.g === 'bank' ? 'Trade with the bank' : 'Play a development card',
@@ -4094,9 +4115,11 @@ function renderDice(v) {
 // ---- the card that waits for you -------------------------------------------
 // One place for every decision that has nowhere on the board to happen. A real
 // modal centred over the board, docs/ui.md §5.
-const prompt = { mode: null, data: null, turn: null };
+// `asked` is whether an offer has gone up from the composer since it opened,
+// which is when it stops being a question and becomes a tool left out.
+const prompt = { mode: null, data: null, turn: null, asked: false };
 function openPrompt(mode, data) {
-  prompt.mode = mode; prompt.data = data || null;
+  prompt.mode = mode; prompt.data = data || null; prompt.asked = false;
   // Which turn the question belongs to, so it can be dismissed when that turn
   // stops being the one being played.
   prompt.turn = view ? view.turns : null;
@@ -4149,7 +4172,16 @@ function dropStaleArming(v) {
 }
 // What the space bar answers, given what the table is asking. An offer waiting
 // on you is the thing that holds everybody up, so it goes first; the dice come
-// next, because a turn cannot begin without them. Read off the same choices the
+// next, because a turn cannot begin without them. Ending the turn comes last and
+// only when nothing is half done: no card open, no piece armed, no placement
+// waiting on the board, and no offer of yours that somebody has yet to answer.
+//
+// An offer everybody has turned down is still up until it is withdrawn, and the
+// composer stays out after making one, so neither is by itself a reason to
+// wait: otherwise asking the table once would cost you the key for the turn.
+//
+// Accepting, building, buying and discarding are left off on purpose. Those
+// cost cards, and a key this easy to hit should never spend any. Read off the same choices the
 // buttons are built from, so the key can never offer something the page does
 // not, and returns nothing when the table is not asking either question.
 function whatSpaceAnswers(v) {
@@ -4158,8 +4190,75 @@ function whatSpaceAnswers(v) {
   if (decline) return { say: 'decline', c: decline };
   const roll = (v.choices || []).find(c => c.group === 'roll');
   if (roll) return { say: 'roll', c: roll };
+  const end = (v.choices || []).find(c => c.group === 'turn');
+  const idle = prompt.mode === 'compose' && prompt.asked
+    && !give.some(n => n) && !want.some(n => n);
+  const busy = (prompt.mode && !idle) || building !== null || v.canCancel
+    || (v.offers || []).some(o => o.mine && o.live
+      && (o.answers || []).some(a => a.said !== 'yes' && a.said !== 'no'));
+  if (end && !busy) return { say: 'end', c: end };
   return null;
 }
+
+// What the key would do, and since when. Ending a turn cannot be taken back, so
+// it waits until that has been the answer for a moment: a second tap on the
+// roll, or a press meant for an offer that has just gone, falls in the gap and
+// does nothing.
+//
+// Half a second, which is longer than a double tap and shorter than reading the
+// dice. The hint waits it out too, so a key that is showing is a key that works.
+const SETTLE = 500;
+const space = { say: null, since: 0 };
+function markSpace() {
+  const answer = whatSpaceAnswers(view);
+  const say = answer ? answer.say : null;
+  if (say !== space.say) { space.say = say; space.since = performance.now(); }
+  const left = say === 'end' ? SETTLE - (performance.now() - space.since) : 0;
+  if (left > 0) setTimeout(markSpace, left + 5);
+  document.querySelectorAll('[data-answers]').forEach(b =>
+    b.classList.toggle('spaceKey', left <= 0 && b.dataset.answers === say));
+}
+
+// The three answers, sent so that they arrive.
+//
+// Every action names the position it was taken in, and one that lands a moment
+// after somebody else's is refused, because the choices are a numbered list and
+// the numbers may have moved. For most of the board that is right. For these it
+// only meant pressing twice: a bot answers an offer, and a roll that was still
+// yours to make is turned away. So a refusal of that kind is asked again, as
+// long as the table is still asking the same thing and has put nothing new in
+// front of you: an offer you have not seen is never declined, or walked past.
+const MOVED_ON = 'the board moved on, try again';
+const ANSWERS = {
+  decline: c => c.label === 'No thanks',
+  roll: c => c.group === 'roll',
+  end: c => c.group === 'turn',
+};
+const putToYou = v => (v.offers || []).filter(o => !o.mine && o.live)
+  .map(o => JSON.stringify([o.from, o.give, o.want]));
+let answering = false;
+async function answerTable(say) {
+  if (answering) return;
+  answering = true;
+  try {
+    const seen = putToYou(view);
+    for (let tries = 0; tries < 5; tries++) {
+      const c = (view.choices || []).find(ANSWERS[say]);
+      if (!c || !putToYou(view).every(o => seen.includes(o))) return;
+      const next = await (say === 'decline' ? declineTheOffers(view, c) : act(c.i));
+      if (!next || next.note !== MOVED_ON) return;
+    }
+  } finally { answering = false; }
+}
+
+// Whether the caret was walked to where it is or left behind by a click. A
+// button somebody tabbed to is what space should press; one they clicked a
+// minute ago is not, and used to swallow the key.
+let walked = false;
+document.addEventListener('pointerdown', () => { walked = false; }, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' || e.key.startsWith('Arrow')) walked = true;
+}, true);
 
 document.addEventListener('keydown', (e) => {
   // Both spellings, because remote keyboards and some input methods deliver the
@@ -4174,16 +4273,20 @@ document.addEventListener('keydown', (e) => {
     || (t.matches && t.matches('input, textarea, select')))) return;
   // A focused button already answers to space, and letting both run would
   // decline the offers and then roll on one press.
+  // Inside a card it always does, since the page itself puts the caret there.
   const on = document.activeElement;
-  if (on && on !== document.body && on.matches
-    && on.matches('button, a, input, textarea, select')) return;
+  const held = on && on !== document.body && on.matches
+    && on.matches('button, a, input, textarea, select');
+  if (held && (walked || (!prompt.asked && on.closest('#prompt, #tradeBar')))) return;
   const answer = whatSpaceAnswers(view);
   if (!answer) return;
+  if (held) on.blur();
   // Only once it is going to do something, or the page stops scrolling for
   // nothing on every screen where the table is asking neither question.
   e.preventDefault();
-  if (answer.say === 'decline') declineTheOffers(view, answer.c);
-  else act(answer.c.i);
+  markSpace();
+  if (answer.say === 'end' && performance.now() - space.since < SETTLE) return;
+  answerTable(answer.say);
 });
 
 document.addEventListener('keydown', (e) => {
@@ -4436,7 +4539,10 @@ function tookFor(ms) {
   return '<1ms';
 }
 
-function renderPrompt(v) {
+// Whatever changes a card can change what the key would press, so the hint is
+// looked at again every time one is drawn.
+function renderPrompt(v) { drawPrompt(v); markSpace(); }
+function drawPrompt(v) {
   const host = document.getElementById('prompt');
   host.textContent = '';
 
@@ -4506,11 +4612,13 @@ function renderPrompt(v) {
     // What happened, before what happens next. A finished game is the one
     // moment its analytics are worth reading, and the page they are on is a
     // sibling of this one's address.
+    const ways = document.createElement('div');
+    ways.className = 'overActions';
     const study = document.createElement('a');
     study.className = 'btn btn-block';
     study.href = api('/analytics');
     study.textContent = 'How the game went';
-    box.appendChild(study);
+    ways.appendChild(study);
     const next = document.createElement('a');
     // `btn` as well: the shape comes from `button, .btn` and the colour from
     // `btn-primary`, so an anchor without the first is a bare link painted
@@ -4518,7 +4626,8 @@ function renderPrompt(v) {
     next.className = 'btn btn-primary btn-block';
     next.href = '/lobby';
     next.textContent = 'New game';
-    box.appendChild(next);
+    ways.appendChild(next);
+    box.appendChild(ways);
     host.hidden = false;
     return;
   }
@@ -4755,7 +4864,7 @@ function declineTheOffers(v, decline) {
   v.choices = v.choices.filter(x => x.label !== 'No thanks'
     && !/^Accept offer /.test(x.label));
   render();
-  act(decline.i);
+  return act(decline.i);
 }
 
 function renderOffers(v, host, offers, decline) {
@@ -4853,11 +4962,11 @@ function renderOffers(v, host, offers, decline) {
     const theirs = offers.filter(o => !o.mine).length;
     const b = document.createElement('button');
     b.className = 'btn-secondary btn-sm';
-    b.textContent = theirs > 1 ? `no thanks, all ${theirs}` : 'no thanks';
-    b.setAttribute('data-tip', 'space');
+    b.textContent = theirs > 1 ? `no to all ${theirs}` : 'no';
+    b.dataset.answers = 'decline';
     // Declining moves nothing on the board, so there is nothing to wait for:
     // my chips turn to declined and the buttons go on the click itself.
-    b.onclick = () => declineTheOffers(v, decline);
+    b.onclick = () => answerTable('decline');
     row.appendChild(b);
   }
   if (row.firstChild) {
@@ -5196,6 +5305,7 @@ function renderTrade(v) {
   // pressed: the supply always takes it, there is nobody to answer, and there
   // is nothing left to say.
   button('Offer trade', 'btn-primary', short || '', () => {
+    prompt.asked = true;
     load(api('/api/propose'), {
       method: 'POST',
       body: to === ''
@@ -5239,6 +5349,7 @@ async function load(url, opts) {
   }
   view = next;
   render();
+  return next;
 }
 // Put back a development card whose action was never finished. The engine
 // restores the position it kept from before the play, so this is a real
@@ -5253,7 +5364,7 @@ function cancelPlay() {
 }
 
 function act(i) {
-  load(api('/api/act'), {
+  return load(api('/api/act'), {
     method: 'POST',
     body: JSON.stringify({ action: i, version: view.version }),
   });
