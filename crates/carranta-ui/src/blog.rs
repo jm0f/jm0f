@@ -19,6 +19,10 @@ use crate::report::{CSS, ICON};
 /// Every post, as its address and its file. A new one is a line here.
 const POSTS: &[(&str, &str)] = &[
     (
+        "looking-further-ahead",
+        include_str!("../posts/looking-further-ahead.md"),
+    ),
+    (
         "how-we-trained-the-bots",
         include_str!("../posts/how-we-trained-the-bots.md"),
     ),
@@ -224,7 +228,7 @@ const EXTRA: &str = "
 .span .at { width: 14px; height: 14px; top: 6px; margin-left: -7px; border-radius: 50%;
             background: var(--c); }
 @media (max-width: 520px) {
-  .span { grid-template-columns: minmax(0, 7.2rem) minmax(0, 1fr) 2.5rem; }
+  .span { grid-template-columns: minmax(0, 7.2rem) minmax(0, 1fr) 3rem; }
   .blog th, .blog td { padding: .6em .55em; }
   .blog article th:first-child, .blog article td:first-child { white-space: normal; }
   .posts thead, .posts td:nth-child(2) { display: none; }
