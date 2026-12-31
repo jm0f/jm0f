@@ -56,7 +56,10 @@ fn read(slug: &'static str, text: &'static str) -> Post {
         date: field("date"),
         by: field("by"),
         summary: field("summary"),
-        html: out,
+        // In the box every other table here sits in.
+        html: out
+            .replace("<table>", "<div class=\"tw\"><table>")
+            .replace("</table>", "</table></div>"),
     }
 }
 
@@ -67,18 +70,22 @@ pub fn index(who: &Who) -> String {
         "Notes on building and testing Carranta.",
         who,
     );
-    b.push_str("<h1>Blog</h1><ul class=\"posts\">");
+    b.push_str(
+        "<h1 class=\"head\">Blog</h1><div class=\"tw\"><table class=\"posts\">\
+         <thead><tr><th></th><th>published</th><th></th></tr></thead><tbody>",
+    );
     for p in posts() {
         let _ = write!(
             b,
-            "<li><a href=\"/blog/{}\"><h2>{}</h2><p>{}</p>{}</a></li>",
-            p.slug,
+            "<tr><td><b>{}</b><span>{}</span></td><td>{}</td>\
+             <td><a class=\"go small\" href=\"/blog/{}\">Read</a></td></tr>",
             esc(p.title),
             esc(p.summary),
-            signed(p)
+            day(p.date),
+            p.slug
         );
     }
-    b.push_str("</ul></main></body></html>");
+    b.push_str("</tbody></table></div></div></main></body></html>");
     b
 }
 
@@ -88,8 +95,9 @@ pub fn post(slug: &str, who: &Who) -> Option<String> {
     let mut b = open(&format!("{} · Carranta", p.title), p.summary, who);
     let _ = write!(
         b,
-        "<article><h1>{}</h1><p class=\"lede\">{}</p>{}{}</article>\
-         <p class=\"back\"><a href=\"/blog\">All posts</a></p></main></body></html>",
+        "<article><h1>{}</h1><p class=\"lede\">{}</p>{}{}\
+         <p class=\"back\"><a class=\"go small quiet\" href=\"/blog\">All posts</a></p>\
+         </article></div></main></body></html>",
         esc(p.title),
         esc(p.summary),
         signed(p),
@@ -107,8 +115,8 @@ fn open(title: &str, about: &str, who: &Who) -> String {
          <meta name=\"description\" content=\"{about}\">\
          <meta property=\"og:title\" content=\"{title}\">\
          <meta property=\"og:description\" content=\"{about}\">{ICON}\
-         <style>{CSS}{EXTRA}</style></head><body>{}<main class=\"blog\">",
-        crate::report::masthead_as("", &[], "blog", who)
+         <style>{CSS}{EXTRA}</style></head><body>{}<main class=\"blog\"><div class=\"deck\">",
+        crate::report::masthead_as("blog", &[], "blog", who)
     )
 }
 
@@ -152,50 +160,46 @@ fn esc(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// A reading column, and the few drawings posts use.
+/// The history page's card, headings and tables, around a column to read, and
+/// the few drawings posts use.
 const EXTRA: &str = "
-main.blog { display: block; max-width: calc(44rem + 2 * var(--gutter)); font-size: 17px;
-            line-height: 1.62; }
-.blog h1 { text-wrap: balance; margin: .5em 0 .4em; }
-.blog .lede { font-size: 19px; line-height: 1.5; margin: 0 0 .8rem; }
-.blog .by { font-size: 14px; color: var(--muted-foreground); margin: 0; }
-.blog article > .by { margin-bottom: 2rem; }
-.blog article h2 { font: 600 26px/1.2 Fraunces, Georgia, serif; letter-spacing: -.01em;
-                   margin: 2.8rem 0 .7rem; text-wrap: balance; }
-.blog article h3 { font: 600 18px/1.3 Figtree, system-ui, sans-serif; margin: 1.6rem 0 .3rem; }
+/* The console's card at the console's width, but as tall as what is in it: a
+   post is read by scrolling the page, not a pane inside it. */
+.blog .deck { max-height: none; }
+.blog .head { font: 600 17px/1.3 Figtree, system-ui, sans-serif; text-transform: uppercase;
+              letter-spacing: -.01em; margin: .4rem 0 1.25rem; }
+.posts td { vertical-align: middle; white-space: nowrap; }
+.posts td:first-child { white-space: normal; }
+.posts td span { display: block; color: var(--muted-foreground); max-width: 44rem;
+                 margin-top: .2rem; }
+.blog article { width: 100%; max-width: 44rem; margin: 0 auto; padding: 1rem 0; }
+.blog article h1 { font: 600 clamp(24px, 3vw, 30px)/1.2 Figtree, system-ui, sans-serif;
+                   letter-spacing: -.02em; margin: 0 0 .7rem; text-wrap: balance; }
+.blog .lede { font-size: 17px; margin: 0 0 .7rem; text-wrap: pretty; }
+.blog .by { font-size: 14px; color: var(--muted-foreground); margin: 0 0 2rem; }
+.blog article h2 { font: 600 17px/1.3 Figtree, system-ui, sans-serif;
+                   text-transform: uppercase; letter-spacing: -.01em;
+                   margin: 2.6rem 0 .8rem; }
+.blog article h3 { font: 600 16px/1.3 Figtree, system-ui, sans-serif; margin: 1.5rem 0 .3rem; }
 .blog article p, .blog article ul, .blog article ol { margin: 0 0 1rem; }
 .blog article ul, .blog article ol { padding-left: 1.3rem; }
 .blog article li { margin-bottom: .5rem; }
-.blog a { color: #B53A1B; }
-.blog code { font-size: .92em; overflow-wrap: anywhere; }
-.blog td code { white-space: nowrap; }
-.blog table { width: 100%; border-collapse: collapse; margin: 1.2rem 0; font-size: 16px;
-              font-variant-numeric: tabular-nums; }
-.blog th, .blog td { padding: .55em .6em; border-bottom: 1px solid var(--border);
-                     vertical-align: top; white-space: normal; font-size: inherit;
-                     text-transform: none; letter-spacing: 0; color: inherit; }
-.blog th { font-weight: 600; border-bottom: 2px solid var(--foreground); }
-.blog th:first-child, .blog td:first-child { padding-left: 0; }
-.blog figure { margin: 1.6rem 0; padding: clamp(14px, 3vw, 24px); background: var(--card);
-               border: 1px solid var(--border); border-radius: var(--radius-xl); }
+.blog article .tw { margin: 1.2rem 0; }
+.blog article td { vertical-align: top; }
+.blog td code { white-space: nowrap; font-size: 13px; }
+.blog figure { margin: 1.4rem 0; padding: clamp(14px, 2.4vw, 22px);
+               border: 1px solid var(--border); border-radius: var(--radius-md); }
 .blog figure svg { display: block; width: 100%; height: auto; }
-.blog figcaption { font-size: 15px; line-height: 1.45; color: var(--muted-foreground);
+.blog figcaption { font-size: 14px; line-height: 1.45; color: var(--muted-foreground);
                    margin-top: .9rem; }
-.posts { list-style: none; margin: 1.2rem 0 0; padding: 0; display: grid; gap: 1rem; }
-.posts a { display: block; color: inherit; text-decoration: none; background: var(--card);
-           border: 1px solid var(--border); border-radius: var(--radius-xl); padding: 1.4rem; }
-.posts a:hover { border-color: var(--primary); }
-.posts h2 { font: 600 24px/1.2 Fraunces, Georgia, serif; margin: 0 0 .5rem;
-            text-wrap: balance; }
-.posts p { margin: 0 0 .7rem; }
-.back { margin: 3rem 0 0; }
-.hexkey { display: flex; flex-wrap: wrap; gap: .2em 1.2em; font-size: 15px; margin-top: .9rem; }
+.blog .back { margin: 2.6rem 0 0; }
+.hexkey { display: flex; flex-wrap: wrap; gap: .2em 1.2em; font-size: 14px; margin-top: .9rem; }
 .hexkey span::before { content: ''; display: inline-block; width: .75em; height: .75em;
                        margin-right: .45em; border-radius: 3px; background: var(--c);
                        border: 1px solid rgba(51, 38, 27, .35); }
 .span { display: grid; grid-template-columns: minmax(0, 11.5rem) minmax(0, 1fr) 2.8rem;
-        gap: .7rem; align-items: center; padding: .45rem 0; line-height: 1.25; font-size: 16px; }
-.span small { display: block; font-size: 14px; color: var(--muted-foreground); }
+        gap: .7rem; align-items: center; padding: .45rem 0; line-height: 1.25; }
+.span small { display: block; font-size: 13px; color: var(--muted-foreground); }
 .span b { text-align: right; }
 .span .on { position: relative; height: 26px; }
 .span .on * { position: absolute; }
@@ -205,7 +209,9 @@ main.blog { display: block; max-width: calc(44rem + 2 * var(--gutter)); font-siz
             background: var(--c); }
 @media (max-width: 520px) {
   .span { grid-template-columns: minmax(0, 7.2rem) minmax(0, 1fr) 2.5rem; }
-  .blog table { font-size: 14px; }
+  .blog th, .blog td { padding: .6em .55em; }
+  .blog article th:first-child, .blog article td:first-child { white-space: normal; }
+  .posts thead, .posts td:nth-child(2) { display: none; }
 }
 ";
 
