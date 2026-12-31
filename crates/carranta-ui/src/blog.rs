@@ -18,6 +18,7 @@ use crate::report::{CSS, ICON};
 
 /// Every post, as its address and its file. A new one is a line here.
 const POSTS: &[(&str, &str)] = &[
+    ("jev-roads", include_str!("../posts/jev-roads.md")),
     (
         "looking-further-ahead",
         include_str!("../posts/looking-further-ahead.md"),
@@ -198,6 +199,9 @@ const EXTRA: &str = "
 .blog article .tw { margin: 1.2rem 0; }
 .blog article td { vertical-align: top; }
 .blog td code { white-space: nowrap; font-size: 13px; }
+.blog blockquote { margin: 1.2rem 0; padding: .1rem 0 .1rem 1rem; border-left: 3px solid var(--border); }
+.blog article blockquote p { margin: 0; }
+.blog blockquote code { font-size: .88em; overflow-wrap: anywhere; }
 .blog pre { margin: 1.2rem 0; padding: clamp(12px, 2vw, 18px);
             border: 1px solid var(--border); border-radius: var(--radius-md);
             background: rgba(107, 91, 76, .07); }

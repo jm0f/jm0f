@@ -35,11 +35,14 @@ use carranta_core::topology::{
 use serde_json::{Value, json};
 
 use crate::brain::{Ask, Question};
+use crate::reach;
 
 /// Raise this whenever a word, a fact or the shortlist changes. It is the
 /// version half of the player's identity (H-6): a different prompt is a
 /// different player and must not share a record with this one.
-pub const PROMPT_VERSION: u32 = 1;
+///
+/// 2 tells a setup road what it is likely to reach once everybody has placed.
+pub const PROMPT_VERSION: u32 = 2;
 
 /// How many offers are put in front of the model.
 const SHORTLIST: usize = 12;
@@ -391,14 +394,14 @@ fn tile(s: &State, h: usize) -> String {
     }
 }
 
-fn spot_pips(s: &State, v: u8) -> u32 {
+pub(crate) fn spot_pips(s: &State, v: u8) -> u32 {
     (0..HEX_COUNT)
         .filter(|&h| hex_vertices(h as u8) & vertex_bit(v) != 0)
         .map(|h| pips(s.number[h]))
         .sum()
 }
 
-fn spot(s: &State, me: usize, v: u8) -> Value {
+pub(crate) fn spot(s: &State, me: usize, v: u8) -> Value {
     let hexes: Vec<usize> = (0..HEX_COUNT)
         .filter(|&h| hex_vertices(h as u8) & vertex_bit(v) != 0)
         .collect();
@@ -715,6 +718,11 @@ fn option(s: &State, me: usize, a: &Action) -> Value {
             );
             x
         }
+        Action::PlaceRoad(e) if matches!(s.phase, Phase::SetupRoad { .. }) => {
+            let mut v = road(s, me, e);
+            v["likely_within_reach_after_setup"] = reach::after_setup(s, me, e);
+            v
+        }
         Action::PlaceRoad(e) | Action::BuildRoad(e) => road(s, me, e),
         Action::Roll => json!("roll the dice now"),
         Action::PlayMilitia => {
@@ -887,7 +895,11 @@ fn examples<'a>(s: &State, list: &[Action], described: &'a [Value]) -> Vec<&'a V
 fn which(s: &State, k: Kind) -> &'static str {
     match k {
         Kind::Place if matches!(s.phase, Phase::SetupRoad { .. }) => {
-            "Which way should the free road of `you` point, for the best next settlement?"
+            "Which way should the free road of `you` point? Point it where the most \
+             production, or a useful port, will be easily available to `you` once the setup is \
+             completed. `likely_within_reach_after_setup` lists the places this road leads to \
+             that should still be open then, from playing the rest of the setup out with every \
+             player placing sensibly."
         }
         Kind::Place => {
             "Where should `you` place this free settlement? High production, a variety of \
