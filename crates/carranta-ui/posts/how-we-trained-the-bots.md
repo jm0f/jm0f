@@ -34,6 +34,164 @@ A network looks at a position, described as a list of numbers we call **senses**
 
 We gave the networks 32 senses to begin with, such as points, production, cards in hand and the strongest rival’s position. We didn’t give them the raw board, because NEAT copes badly with hundreds of inputs.
 
+### A real one
+
+This is the whole brain of bot 196, which we’ll meet again in chapter 6. The first networks had only direct lines from the senses to the score. The six nodes in the middle evolved.
+
+<figure>
+<svg class="net" viewBox="0 0 450 558" role="img" aria-label="The network of bot 196. 38 senses in nine groups, including a constant, on the left. 49 connections lead to one score on the right, most of them directly and some through six nodes in between.">
+<g class="all">
+<path d="M136 117.0C280 117.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.70" stroke-opacity="0.7"/>
+<path d="M136 48.5C280 48.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="0.72" stroke-opacity="0.7"/>
+<path d="M136 220.0C280 220.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.75" stroke-opacity="0.7"/>
+<path d="M136 83.0C228 83.0 228 150.0 320 150.0" fill="none" stroke="#2CA7BA" stroke-width="0.77" stroke-opacity="0.7"/>
+<path d="M136 163.0C280 163.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="0.84" stroke-opacity="0.7"/>
+<path d="M136 128.5C186 128.5 186 120.0 235 120.0" fill="none" stroke="#2CA7BA" stroke-width="0.85" stroke-opacity="0.7"/>
+<path d="M136 197.0C280 197.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.87" stroke-opacity="0.7"/>
+<path d="M136 208.5C280 208.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.89" stroke-opacity="0.7"/>
+<path d="M136 71.5C280 71.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="0.90" stroke-opacity="0.7"/>
+<path d="M136 471.0C280 471.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.91" stroke-opacity="0.7"/>
+<path d="M136 380.0C186 380.0 186 120.0 235 120.0" fill="none" stroke="#2CA7BA" stroke-width="0.93" stroke-opacity="0.7"/>
+<path d="M136 448.0C280 448.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.93" stroke-opacity="0.7"/>
+<path d="M136 83.0C280 83.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.09" stroke-opacity="0.7"/>
+<path d="M255 430.0C340 430.0 340 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.12" stroke-opacity="0.7"/>
+<path d="M136 140.0C280 140.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.15" stroke-opacity="0.7"/>
+<path d="M136 402.5C280 402.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.16" stroke-opacity="0.7"/>
+<path d="M235 190.0C330 190.0 330 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.19" stroke-opacity="0.7"/>
+<path d="M136 357.0C203 357.0 203 335.0 270 335.0" fill="none" stroke="#E8542F" stroke-width="1.22" stroke-opacity="0.7"/>
+<path d="M136 368.5C280 368.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.29" stroke-opacity="0.7"/>
+<path d="M136 516.5C280 516.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.34" stroke-opacity="0.7"/>
+<path d="M136 231.5C280 231.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.43" stroke-opacity="0.7"/>
+<path d="M136 357.0C280 357.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.43" stroke-opacity="0.7"/>
+<path d="M320 150.0C372 150.0 372 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.48" stroke-opacity="0.7"/>
+<path d="M136 345.5C280 345.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.52" stroke-opacity="0.7"/>
+<path d="M136 459.5C280 459.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.55" stroke-opacity="0.7"/>
+<path d="M325 262.0C375 262.0 375 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.59" stroke-opacity="0.7"/>
+<path d="M136 151.5C280 151.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.61" stroke-opacity="0.7"/>
+<path d="M235 190.0C278 190.0 278 150.0 320 150.0" fill="none" stroke="#2CA7BA" stroke-width="1.62" stroke-opacity="0.7"/>
+<path d="M136 174.5C280 174.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.63" stroke-opacity="0.7"/>
+<path d="M136 300.0C280 300.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.65" stroke-opacity="0.7"/>
+<path d="M136 83.0C186 83.0 186 190.0 235 190.0" fill="none" stroke="#2CA7BA" stroke-width="1.66" stroke-opacity="0.7"/>
+<path d="M136 482.5C196 482.5 196 430.0 255 430.0" fill="none" stroke="#E8542F" stroke-width="1.68" stroke-opacity="0.7"/>
+<path d="M270 335.0C348 335.0 348 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.68" stroke-opacity="0.7"/>
+<path d="M235 120.0C330 120.0 330 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.72" stroke-opacity="0.7"/>
+<path d="M136 94.5C280 94.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.80" stroke-opacity="0.7"/>
+<path d="M136 334.0C280 334.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.84" stroke-opacity="0.7"/>
+<path d="M136 539.0C280 539.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.87" stroke-opacity="0.7"/>
+<path d="M136 380.0C280 380.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.97" stroke-opacity="0.7"/>
+<path d="M235 190.0C280 190.0 280 262.0 325 262.0" fill="none" stroke="#2CA7BA" stroke-width="2.09" stroke-opacity="0.7"/>
+<path d="M136 414.0C280 414.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="2.19" stroke-opacity="0.7"/>
+<path d="M136 37.0C280 37.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="2.24" stroke-opacity="0.7"/>
+<path d="M136 60.0C280 60.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="2.32" stroke-opacity="0.7"/>
+<path d="M136 288.5C280 288.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="2.35" stroke-opacity="0.7"/>
+<path d="M136 163.0C186 163.0 186 120.0 235 120.0" fill="none" stroke="#2CA7BA" stroke-width="2.75" stroke-opacity="0.7"/>
+<path d="M136 505.0C280 505.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="2.92" stroke-opacity="0.7"/>
+<path d="M136 265.5C186 265.5 186 190.0 235 190.0" fill="none" stroke="#2CA7BA" stroke-width="3.08" stroke-opacity="0.7"/>
+<path d="M136 277.0C280 277.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="3.46" stroke-opacity="0.7"/>
+<path d="M136 380.0C203 380.0 203 335.0 270 335.0" fill="none" stroke="#E8542F" stroke-width="4.23" stroke-opacity="0.7"/>
+<path d="M136 25.5C280 25.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="4.58" stroke-opacity="0.7"/>
+<circle cx="136" cy="14.0" r="3.6" fill="#FBF7EF" stroke="#6B5B4C"/>
+<circle cx="136" cy="25.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="37.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="48.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="60.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="71.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="83.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="94.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="117.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="128.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="140.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="151.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="163.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="174.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="197.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="208.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="220.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="231.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="243.0" r="3.6" fill="#FBF7EF" stroke="#6B5B4C"/>
+<circle cx="136" cy="265.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="277.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="288.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="300.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="322.5" r="3.6" fill="#FBF7EF" stroke="#6B5B4C"/>
+<circle cx="136" cy="334.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="345.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="357.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="368.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="380.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="402.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="414.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="425.5" r="3.6" fill="#FBF7EF" stroke="#6B5B4C"/>
+<circle cx="136" cy="448.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="459.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="471.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="482.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="505.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="516.5" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="136" cy="539.0" r="3.6" fill="#6B5B4C" stroke="#6B5B4C"/>
+<circle cx="235" cy="190" r="7" fill="#F5A81C" stroke="#6B5B4C"/>
+<circle cx="235" cy="120" r="7" fill="#F5A81C" stroke="#6B5B4C"/>
+<circle cx="270" cy="335" r="7" fill="#F5A81C" stroke="#6B5B4C"/>
+<circle cx="320" cy="150" r="7" fill="#F5A81C" stroke="#6B5B4C"/>
+<circle cx="325" cy="262" r="7" fill="#F5A81C" stroke="#6B5B4C"/>
+<circle cx="255" cy="430" r="7" fill="#F5A81C" stroke="#6B5B4C"/>
+<circle cx="425" cy="278.8" r="11" fill="#33261B"/><text x="425" y="306.8" font-size="14" text-anchor="middle" fill="#33261B">Score</text>
+<text x="124" y="58.8" font-size="14" text-anchor="end" fill="#6B5B4C">My position</text>
+<text x="124" y="150.2" font-size="14" text-anchor="end" fill="#6B5B4C">My hand</text>
+<text x="124" y="224.5" font-size="14" text-anchor="end" fill="#6B5B4C">My production</text>
+<text x="124" y="287.2" font-size="14" text-anchor="end" fill="#6B5B4C">The leader</text>
+<text x="124" y="355.8" font-size="14" text-anchor="end" fill="#6B5B4C">Bank and offers</text>
+<text x="124" y="418.5" font-size="14" text-anchor="end" fill="#6B5B4C">This move</text>
+<text x="124" y="469.8" font-size="14" text-anchor="end" fill="#6B5B4C">My open spots</text>
+<text x="124" y="515.2" font-size="14" text-anchor="end" fill="#6B5B4C">Leader’s spots</text>
+<text x="124" y="543.5" font-size="14" text-anchor="end" fill="#6B5B4C">Constant</text>
+</g>
+<g class="sense"><rect x="0" y="8.2" width="148" height="11.5" fill="transparent"/><g class="tip"><circle cx="136" cy="14.0" r="5.5" fill="#33261B"/><rect x="148" y="2.0" width="154" height="24" rx="6" fill="#33261B"/><text x="156" y="18.5" font-size="13" fill="#FBF7EF">My points (not used)</text></g></g>
+<g class="sense"><rect x="0" y="19.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 25.5C280 25.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="4.58" stroke-opacity="1"/><circle cx="136" cy="25.5" r="5.5" fill="#33261B"/><rect x="148" y="13.5" width="147" height="24" rx="6" fill="#33261B"/><text x="156" y="30.0" font-size="13" fill="#FBF7EF">My total production</text></g></g>
+<g class="sense"><rect x="0" y="31.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 37.0C280 37.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="2.24" stroke-opacity="1"/><circle cx="136" cy="37.0" r="5.5" fill="#33261B"/><rect x="148" y="25.0" width="209" height="24" rx="6" fill="#33261B"/><text x="156" y="41.5" font-size="13" fill="#FBF7EF">How many resources I produce</text></g></g>
+<g class="sense"><rect x="0" y="42.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 48.5C280 48.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="0.72" stroke-opacity="1"/><circle cx="136" cy="48.5" r="5.5" fill="#33261B"/><rect x="148" y="36.5" width="71" height="24" rx="6" fill="#33261B"/><text x="156" y="53.0" font-size="13" fill="#FBF7EF">My ports</text></g></g>
+<g class="sense"><rect x="0" y="54.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 60.0C280 60.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="2.32" stroke-opacity="1"/><circle cx="136" cy="60.0" r="5.5" fill="#33261B"/><rect x="148" y="48.0" width="120" height="24" rx="6" fill="#33261B"/><text x="156" y="64.5" font-size="13" fill="#FBF7EF">My longest road</text></g></g>
+<g class="sense"><rect x="0" y="65.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 71.5C280 71.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="0.90" stroke-opacity="1"/><circle cx="136" cy="71.5" r="5.5" fill="#33261B"/><rect x="148" y="59.5" width="147" height="24" rx="6" fill="#33261B"/><text x="156" y="76.0" font-size="13" fill="#FBF7EF">Militia I’ve played</text></g></g>
+<g class="sense"><rect x="0" y="77.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 83.0C280 83.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.09" stroke-opacity="1"/><path d="M136 83.0C186 83.0 186 190.0 235 190.0" fill="none" stroke="#2CA7BA" stroke-width="1.66" stroke-opacity="1"/><path d="M136 83.0C228 83.0 228 150.0 320 150.0" fill="none" stroke="#2CA7BA" stroke-width="0.77" stroke-opacity="1"/><circle cx="136" cy="83.0" r="5.5" fill="#33261B"/><rect x="148" y="71.0" width="182" height="24" rx="6" fill="#33261B"/><text x="156" y="87.5" font-size="13" fill="#FBF7EF">Development cards I hold</text></g></g>
+<g class="sense"><rect x="0" y="88.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 94.5C280 94.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.80" stroke-opacity="1"/><circle cx="136" cy="94.5" r="5.5" fill="#33261B"/><rect x="148" y="82.5" width="292" height="24" rx="6" fill="#33261B"/><text x="156" y="99.0" font-size="13" fill="#FBF7EF">Settlements and cities I can still build</text></g></g>
+<g class="sense"><rect x="0" y="111.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 117.0C280 117.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.70" stroke-opacity="1"/><circle cx="136" cy="117.0" r="5.5" fill="#33261B"/><rect x="148" y="105.0" width="126" height="24" rx="6" fill="#33261B"/><text x="156" y="121.5" font-size="13" fill="#FBF7EF">Brick in my hand</text></g></g>
+<g class="sense"><rect x="0" y="122.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 128.5C186 128.5 186 120.0 235 120.0" fill="none" stroke="#2CA7BA" stroke-width="0.85" stroke-opacity="1"/><circle cx="136" cy="128.5" r="5.5" fill="#33261B"/><rect x="148" y="116.5" width="120" height="24" rx="6" fill="#33261B"/><text x="156" y="133.0" font-size="13" fill="#FBF7EF">Wood in my hand</text></g></g>
+<g class="sense"><rect x="0" y="134.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 140.0C280 140.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.15" stroke-opacity="1"/><circle cx="136" cy="140.0" r="5.5" fill="#33261B"/><rect x="148" y="128.0" width="120" height="24" rx="6" fill="#33261B"/><text x="156" y="144.5" font-size="13" fill="#FBF7EF">Wool in my hand</text></g></g>
+<g class="sense"><rect x="0" y="145.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 151.5C280 151.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.61" stroke-opacity="1"/><circle cx="136" cy="151.5" r="5.5" fill="#33261B"/><rect x="148" y="139.5" width="126" height="24" rx="6" fill="#33261B"/><text x="156" y="156.0" font-size="13" fill="#FBF7EF">Wheat in my hand</text></g></g>
+<g class="sense"><rect x="0" y="157.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 163.0C280 163.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="0.84" stroke-opacity="1"/><path d="M136 163.0C186 163.0 186 120.0 235 120.0" fill="none" stroke="#2CA7BA" stroke-width="2.75" stroke-opacity="1"/><circle cx="136" cy="163.0" r="5.5" fill="#33261B"/><rect x="148" y="151.0" width="113" height="24" rx="6" fill="#33261B"/><text x="156" y="167.5" font-size="13" fill="#FBF7EF">Ore in my hand</text></g></g>
+<g class="sense"><rect x="0" y="168.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 174.5C280 174.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.63" stroke-opacity="1"/><circle cx="136" cy="174.5" r="5.5" fill="#33261B"/><rect x="148" y="162.5" width="244" height="24" rx="6" fill="#33261B"/><text x="156" y="179.0" font-size="13" fill="#FBF7EF">My cards above the limit of seven</text></g></g>
+<g class="sense"><rect x="0" y="191.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 197.0C280 197.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.87" stroke-opacity="1"/><circle cx="136" cy="197.0" r="5.5" fill="#33261B"/><rect x="148" y="185.0" width="147" height="24" rx="6" fill="#33261B"/><text x="156" y="201.5" font-size="13" fill="#FBF7EF">My brick production</text></g></g>
+<g class="sense"><rect x="0" y="202.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 208.5C280 208.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.89" stroke-opacity="1"/><circle cx="136" cy="208.5" r="5.5" fill="#33261B"/><rect x="148" y="196.5" width="140" height="24" rx="6" fill="#33261B"/><text x="156" y="213.0" font-size="13" fill="#FBF7EF">My wood production</text></g></g>
+<g class="sense"><rect x="0" y="214.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 220.0C280 220.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.75" stroke-opacity="1"/><circle cx="136" cy="220.0" r="5.5" fill="#33261B"/><rect x="148" y="208.0" width="140" height="24" rx="6" fill="#33261B"/><text x="156" y="224.5" font-size="13" fill="#FBF7EF">My wool production</text></g></g>
+<g class="sense"><rect x="0" y="225.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 231.5C280 231.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.43" stroke-opacity="1"/><circle cx="136" cy="231.5" r="5.5" fill="#33261B"/><rect x="148" y="219.5" width="147" height="24" rx="6" fill="#33261B"/><text x="156" y="236.0" font-size="13" fill="#FBF7EF">My wheat production</text></g></g>
+<g class="sense"><rect x="0" y="237.2" width="148" height="11.5" fill="transparent"/><g class="tip"><circle cx="136" cy="243.0" r="5.5" fill="#33261B"/><rect x="148" y="231.0" width="209" height="24" rx="6" fill="#33261B"/><text x="156" y="247.5" font-size="13" fill="#FBF7EF">My ore production (not used)</text></g></g>
+<g class="sense"><rect x="0" y="259.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 265.5C186 265.5 186 190.0 235 190.0" fill="none" stroke="#2CA7BA" stroke-width="3.08" stroke-opacity="1"/><circle cx="136" cy="265.5" r="5.5" fill="#33261B"/><rect x="148" y="253.5" width="147" height="24" rx="6" fill="#33261B"/><text x="156" y="270.0" font-size="13" fill="#FBF7EF">The leader’s points</text></g></g>
+<g class="sense"><rect x="0" y="271.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 277.0C280 277.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="3.46" stroke-opacity="1"/><circle cx="136" cy="277.0" r="5.5" fill="#33261B"/><rect x="148" y="265.0" width="175" height="24" rx="6" fill="#33261B"/><text x="156" y="281.5" font-size="13" fill="#FBF7EF">The leader’s production</text></g></g>
+<g class="sense"><rect x="0" y="282.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 288.5C280 288.5 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="2.35" stroke-opacity="1"/><circle cx="136" cy="288.5" r="5.5" fill="#33261B"/><rect x="148" y="276.5" width="188" height="24" rx="6" fill="#33261B"/><text x="156" y="293.0" font-size="13" fill="#FBF7EF">The leader’s longest road</text></g></g>
+<g class="sense"><rect x="0" y="294.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 300.0C280 300.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.65" stroke-opacity="1"/><circle cx="136" cy="300.0" r="5.5" fill="#33261B"/><rect x="148" y="288.0" width="216" height="24" rx="6" fill="#33261B"/><text x="156" y="304.5" font-size="13" fill="#FBF7EF">Militia the leader has played</text></g></g>
+<g class="sense"><rect x="0" y="316.8" width="148" height="11.5" fill="transparent"/><g class="tip"><circle cx="136" cy="322.5" r="5.5" fill="#33261B"/><rect x="148" y="310.5" width="244" height="24" rx="6" fill="#33261B"/><text x="156" y="327.0" font-size="13" fill="#FBF7EF">Brick left in the bank (not used)</text></g></g>
+<g class="sense"><rect x="0" y="328.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 334.0C280 334.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="1.84" stroke-opacity="1"/><circle cx="136" cy="334.0" r="5.5" fill="#33261B"/><rect x="148" y="322.0" width="161" height="24" rx="6" fill="#33261B"/><text x="156" y="338.5" font-size="13" fill="#FBF7EF">Wood left in the bank</text></g></g>
+<g class="sense"><rect x="0" y="339.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 345.5C280 345.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.52" stroke-opacity="1"/><circle cx="136" cy="345.5" r="5.5" fill="#33261B"/><rect x="148" y="333.5" width="161" height="24" rx="6" fill="#33261B"/><text x="156" y="350.0" font-size="13" fill="#FBF7EF">Wool left in the bank</text></g></g>
+<g class="sense"><rect x="0" y="351.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 357.0C280 357.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.43" stroke-opacity="1"/><path d="M136 357.0C203 357.0 203 335.0 270 335.0" fill="none" stroke="#E8542F" stroke-width="1.22" stroke-opacity="1"/><circle cx="136" cy="357.0" r="5.5" fill="#33261B"/><rect x="148" y="345.0" width="168" height="24" rx="6" fill="#33261B"/><text x="156" y="361.5" font-size="13" fill="#FBF7EF">Wheat left in the bank</text></g></g>
+<g class="sense"><rect x="0" y="362.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 368.5C280 368.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.29" stroke-opacity="1"/><circle cx="136" cy="368.5" r="5.5" fill="#33261B"/><rect x="148" y="356.5" width="154" height="24" rx="6" fill="#33261B"/><text x="156" y="373.0" font-size="13" fill="#FBF7EF">Ore left in the bank</text></g></g>
+<g class="sense"><rect x="0" y="374.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 380.0C280 380.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.97" stroke-opacity="1"/><path d="M136 380.0C203 380.0 203 335.0 270 335.0" fill="none" stroke="#E8542F" stroke-width="4.23" stroke-opacity="1"/><path d="M136 380.0C186 380.0 186 120.0 235 120.0" fill="none" stroke="#2CA7BA" stroke-width="0.93" stroke-opacity="1"/><circle cx="136" cy="380.0" r="5.5" fill="#33261B"/><rect x="148" y="368.0" width="133" height="24" rx="6" fill="#33261B"/><text x="156" y="384.5" font-size="13" fill="#FBF7EF">Open trade offers</text></g></g>
+<g class="sense"><rect x="0" y="396.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 402.5C280 402.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.16" stroke-opacity="1"/><circle cx="136" cy="402.5" r="5.5" fill="#33261B"/><rect x="148" y="390.5" width="216" height="24" rx="6" fill="#33261B"/><text x="156" y="407.0" font-size="13" fill="#FBF7EF">I’m buying a development card</text></g></g>
+<g class="sense"><rect x="0" y="408.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 414.0C280 414.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="2.19" stroke-opacity="1"/><circle cx="136" cy="414.0" r="5.5" fill="#33261B"/><rect x="148" y="402.0" width="230" height="24" rx="6" fill="#33261B"/><text x="156" y="418.5" font-size="13" fill="#FBF7EF">Cards the robber’s victim holds</text></g></g>
+<g class="sense"><rect x="0" y="419.8" width="148" height="11.5" fill="transparent"/><g class="tip"><circle cx="136" cy="425.5" r="5.5" fill="#33261B"/><rect x="148" y="413.5" width="271" height="24" rx="6" fill="#33261B"/><text x="156" y="430.0" font-size="13" fill="#FBF7EF">Offers I’ve made this turn (not used)</text></g></g>
+<g class="sense"><rect x="0" y="442.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 448.0C280 448.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.93" stroke-opacity="1"/><circle cx="136" cy="448.0" r="5.5" fill="#33261B"/><rect x="148" y="436.0" width="209" height="24" rx="6" fill="#33261B"/><text x="156" y="452.5" font-size="13" fill="#FBF7EF">Best spot I can build on now</text></g></g>
+<g class="sense"><rect x="0" y="453.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 459.5C280 459.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.55" stroke-opacity="1"/><circle cx="136" cy="459.5" r="5.5" fill="#33261B"/><rect x="148" y="447.5" width="175" height="24" rx="6" fill="#33261B"/><text x="156" y="464.0" font-size="13" fill="#FBF7EF">Best spot one road away</text></g></g>
+<g class="sense"><rect x="0" y="465.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 471.0C280 471.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="0.91" stroke-opacity="1"/><circle cx="136" cy="471.0" r="5.5" fill="#33261B"/><rect x="148" y="459.0" width="182" height="24" rx="6" fill="#33261B"/><text x="156" y="475.5" font-size="13" fill="#FBF7EF">Best spot two roads away</text></g></g>
+<g class="sense"><rect x="0" y="476.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 482.5C196 482.5 196 430.0 255 430.0" fill="none" stroke="#E8542F" stroke-width="1.68" stroke-opacity="1"/><circle cx="136" cy="482.5" r="5.5" fill="#33261B"/><rect x="148" y="470.5" width="195" height="24" rx="6" fill="#33261B"/><text x="156" y="487.0" font-size="13" fill="#FBF7EF">Good spots within one road</text></g></g>
+<g class="sense"><rect x="0" y="499.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 505.0C280 505.0 280 278.8 425 278.8" fill="none" stroke="#2CA7BA" stroke-width="2.92" stroke-opacity="1"/><circle cx="136" cy="505.0" r="5.5" fill="#33261B"/><rect x="148" y="493.0" width="168" height="24" rx="6" fill="#33261B"/><text x="156" y="509.5" font-size="13" fill="#FBF7EF">Leader’s best spot now</text></g></g>
+<g class="sense"><rect x="0" y="510.8" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 516.5C280 516.5 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.34" stroke-opacity="1"/><circle cx="136" cy="516.5" r="5.5" fill="#33261B"/><rect x="148" y="504.5" width="237" height="24" rx="6" fill="#33261B"/><text x="156" y="521.0" font-size="13" fill="#FBF7EF">Leader’s best spot one road away</text></g></g>
+<g class="sense"><rect x="0" y="533.2" width="148" height="11.5" fill="transparent"/><g class="tip"><path d="M136 539.0C280 539.0 280 278.8 425 278.8" fill="none" stroke="#E8542F" stroke-width="1.87" stroke-opacity="1"/><circle cx="136" cy="539.0" r="5.5" fill="#33261B"/><rect x="148" y="527.0" width="271" height="24" rx="6" fill="#33261B"/><text x="156" y="543.5" font-size="13" fill="#FBF7EF">Always on, the same in every position</text></g></g>
+</svg>
+<div class="hexkey"><span style="--c:#E8542F">Raises the score</span><span style="--c:#2CA7BA">Lowers it</span><span style="--c:#F5A81C">Evolved node</span></div>
+<figcaption>All 49 connections of bot 196, drawn from its file. Thicker lines are stronger. Each dot on the left is one sense: point at it to see what it is and where it leads. Hollow dots are senses it doesn’t use. Colours show each line’s own effect; a line into an evolved node can be reversed by the next one.</figcaption>
+</figure>
+
+Its strongest direct links are easy to read: its own production counts for a move, and the leader’s production counts against it. One of the four senses it ignores is its own number of points.
+
 ### One generation
 
 1. A population of networks, 150 in most runs, plays the same boards against the same opponents, including past champions.

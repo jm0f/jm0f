@@ -205,6 +205,10 @@ const EXTRA: &str = "
 .blog figcaption { font-size: 14px; line-height: 1.45; color: var(--muted-foreground);
                    margin-top: .9rem; }
 .blog .back { margin: 2.6rem 0 0; }
+/* A drawn network: pointing at a sense names it and leaves only its lines. */
+.net .tip { display: none; pointer-events: none; }
+.net .sense:hover .tip { display: inline; }
+.net:has(.sense:hover) .all { opacity: .22; }
 .hexkey { display: flex; flex-wrap: wrap; gap: .2em 1.2em; font-size: 14px; margin-top: .9rem; }
 .hexkey span::before { content: ''; display: inline-block; width: .75em; height: .75em;
                        margin-right: .45em; border-radius: 3px; background: var(--c);
