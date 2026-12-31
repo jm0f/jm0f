@@ -17,7 +17,13 @@ use crate::home::Who;
 use crate::report::{CSS, ICON};
 
 /// Every post, as its address and its file. A new one is a line here.
-const POSTS: &[(&str, &str)] = &[("jev-and-luna", include_str!("../posts/jev-and-luna.md"))];
+const POSTS: &[(&str, &str)] = &[
+    (
+        "how-we-trained-the-bots",
+        include_str!("../posts/how-we-trained-the-bots.md"),
+    ),
+    ("jev-and-luna", include_str!("../posts/jev-and-luna.md")),
+];
 
 struct Post {
     slug: &'static str,
@@ -184,6 +190,7 @@ const EXTRA: &str = "
 .blog article p, .blog article ul, .blog article ol { margin: 0 0 1rem; }
 .blog article ul, .blog article ol { padding-left: 1.3rem; }
 .blog article li { margin-bottom: .5rem; }
+.blog article a:not(.go) { color: var(--primary); text-underline-offset: .15em; }
 .blog article .tw { margin: 1.2rem 0; }
 .blog article td { vertical-align: top; }
 .blog td code { white-space: nowrap; font-size: 13px; }
