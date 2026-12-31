@@ -7,7 +7,8 @@ summary: Our neural networks need a strong opponent to be measured against. Tell
 
 - **The goal is a better yardstick.** We’re tuning what we ask Jev to get the strongest automated baseline we can, so that we can measure our own neural networks against it.
 - **One change helped far more than any other.** We now tell Jev how many rounds each opening is likely to need to reach 10 points. Its openings went from winning 24.9% of games to 31.0%, where 25% is par.
-- **Much of that skill is ours, not Jev’s.** A program that simply takes our top-ranked option wins 30.0%, with no model at all.
+- **In full games, Jev won 62 of 100** against three copies of our strongest network. In our first test it won 47 on the same boards. Part of that rise could be chance.
+- **Much of the opening skill is ours, not Jev’s.** A program that simply takes our top-ranked option wins 30.0%, with no model at all.
 - **So a result belongs to the whole system:** the model, the question and the facts we compute for it. That also applies to our earlier comparison of Jev and Luna.
 
 ## Why we’re tuning an opponent
@@ -64,6 +65,27 @@ All of these games were played by bot 1798, so the gain could have been specific
 
 The first row is the result from above. The gain holds against all three bots. These numbers are for our ranking, not for Jev itself.
 
+## Full games
+
+An opening is only the start, so we also let Jev play whole games with its new questions, against three copies of bot 1798. We used the same 25 boards as in our first test, each played from all four chairs. Here an even share is 25%.
+
+<figure>
+<div class="span" style="--c:#6B5B4C"><span>First question<small>100 games</small></span><span class="on"><i class="even" style="left:8.3%"></i><i class="from" style="left:26.8%;width:36.3%"></i><i class="at" style="left:45.0%"></i></span><b>47%</b></div>
+<div class="span" style="--c:#E8542F"><span>New questions<small>100 games</small></span><span class="on"><i class="even" style="left:8.3%"></i><i class="from" style="left:53.5%;width:33.0%"></i><i class="at" style="left:70.0%"></i></span><b>62%</b></div>
+<figcaption>Share of full games won against three copies of bot 1798 on the same 25 boards, with 95% intervals. The scale runs from 20% to 80%, and the dashed line marks 25%, an even share.</figcaption>
+</figure>
+
+| 100 games each | First question | New questions |
+| --- | ---: | ---: |
+| Games won | 47% | 62% |
+| Margin of error | 36–58% | 52–72% |
+| Average finishing place | 1.77 | 1.47 |
+| Average points | 8.48 | 8.90 |
+
+Jev clearly beats bot 1798, by a wide margin. Whether it got stronger is less certain. Compared board by board, it won 15 points more, but the margin runs from −2 to +32, so it just includes no change. Its finishing place improved by 0.30, with a margin from 0.01 to 0.59, which only just excludes it.
+
+The true gain is probably smaller than 15 points. Our opening tests used far more games, and there the roads and race questions together added about 7 to 8 points.
+
 ## The exact question
 
 Jev used to be asked this about its settlements:
@@ -117,14 +139,14 @@ It also makes the test more interesting. Our networks have to discover for thems
 
 ## What this doesn’t show
 
-- **We haven’t tested full games yet.** Only the opening was measured, with a bot playing on. We don’t know how much the 47% from our first test will change.
+- **100 full games are few.** They show that Jev is strong, but not exactly how much the new questions added.
 - **The boards weren’t completely fresh.** Some of the openings that gave us the idea were played on the same 250 boards as the main result. The tests without a model, on new boards, point the same way.
 - **The estimate has our bots’ habits built in.** It expects everyone to place like our house bot. People may not.
-- **Jev itself was only tested against bot 1798.** For the other bots, we tested our ranking.
+- **Jev itself has only faced bot 1798.** For the other bots, we tested our ranking.
 
 ## What comes next
 
-- **Measure the baseline in full games,** and then our networks against it.
+- **Measure our networks against it.** The next one will face this Jev on the same 25 boards. The fewer games Jev wins, the stronger the network, and 62% is the number to bring down.
 - **Try the same idea after the opening.** How soon each move leads to 10 points could be useful all game long.
 - **Offer Luna the same question,** to learn how much of the difference between models survives a better prompt.
 
