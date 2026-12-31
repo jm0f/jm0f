@@ -2,8 +2,8 @@
 
 An original trading-and-settlement board game, implemented as a Rust workspace.
 The game, the bots and the training build against `std` and nothing else. Two
-crates have third-party dependencies: `carranta-ui`, for sign-in over HTTPS, and
-`carranta-llm`, which has to speak JSON over TLS.
+crates have third-party dependencies: `carranta-ui`, for sign-in over HTTPS and
+for turning blog posts into pages, and `carranta-llm`, which has to speak JSON over TLS.
 
 The design document is [`docs/carranta-scoping.md`](docs/carranta-scoping.md).
 
@@ -145,6 +145,13 @@ set:
 Past the limit, or when an answer takes more than four seconds, the champion in
 `bots/FLAGSHIP` makes the move without seeing the other hands, and the table's log
 says so. The house bot does it when no champion is loaded.
+
+## Writing a blog post
+
+A post is a Markdown file in `crates/carranta-ui/posts/`. It starts with `title:`,
+`date:` (as `2026-12-31`), `by:` and `summary:` lines, then a line with `---`, then
+the text. Add a line for it to `POSTS` in `crates/carranta-ui/src/blog.rs`, and it is
+at `/blog/<its name>` and on the list at `/blog` from the next deploy.
 
 ## Checks
 

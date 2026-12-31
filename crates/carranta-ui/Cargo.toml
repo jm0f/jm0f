@@ -18,6 +18,7 @@ carranta-analytics = { path = "../carranta-analytics" }
 carranta-llm = { path = "../carranta-llm" }
 ureq = { version = "3.4.0", default-features = false, features = ["rustls"] }
 getrandom = "0.4.3"
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 
 [lints.rust]
 unsafe_code = "forbid"

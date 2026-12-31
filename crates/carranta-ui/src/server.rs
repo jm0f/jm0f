@@ -2350,7 +2350,17 @@ impl Server {
             // enrolling on it would mean a new person every few seconds for
             // ever, from the one caller that is definitely not a person.
             || path == "/health";
-        let arrival = if anonymous {
+        // The blog too, as far as making anybody new goes: it is the one place
+        // here that search engines are meant to read. Somebody already known is
+        // still recognised, because the header says who they are.
+        let blog = game.is_none() && (path == "/blog" || path.starts_with("/blog/"));
+        let arrival = if blog {
+            crate::people::Arrival {
+                principal: self.people.known(&carried).unwrap_or_default(),
+                token: carried,
+                fresh_token: false,
+            }
+        } else if anonymous {
             crate::people::Arrival {
                 principal: String::new(),
                 token: carried,
@@ -2674,6 +2684,28 @@ impl Server {
                     "text/html; charset=utf-8",
                     crate::corpus::page(&history, &self.people, &viewer).as_bytes(),
                 );
+            }
+            ("GET", p) if blog => {
+                let viewer = crate::home::Who {
+                    offered: self.provider.is_some(),
+                    signed_in: self.people.has_account(&player),
+                    name: self.people.name(&player),
+                };
+                let slug = p.trim_start_matches("/blog").trim_matches('/');
+                let page = if slug.is_empty() {
+                    Some(crate::blog::index(&viewer))
+                } else {
+                    crate::blog::post(slug, &viewer)
+                };
+                match page {
+                    Some(page) => respond(
+                        &mut stream,
+                        200,
+                        "text/html; charset=utf-8",
+                        page.as_bytes(),
+                    ),
+                    None => respond(&mut stream, 404, "text/plain", b"no such post"),
+                }
             }
             // The analytics for one game (§10). Rendered here rather than
             // fetched and drawn: everything on it settled the moment the game
@@ -6595,6 +6627,30 @@ mod tests {
             port,
             &format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n{jar}\r\n"),
         )
+    }
+
+    #[test]
+    fn the_blog_is_open_to_everybody_and_makes_nobody() {
+        let dir = std::env::temp_dir().join(format!("carranta-blog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = listener.local_addr().expect("bound").port();
+        let server: &'static Server = Box::leak(Box::new(Server::new(4, 7, TradeMode::Full, &dir)));
+        std::thread::spawn(move || server.serve(listener));
+
+        for path in ["/blog", "/blog/", "/blog/jev-and-luna"] {
+            let page = get(port, path, "");
+            assert!(page.starts_with("HTTP/1.1 200 OK"), "{path}: {page:.40}");
+            assert!(!page.contains("Set-Cookie"), "{path} asks for nothing");
+        }
+        let none = get(port, "/blog/nothing-here", "");
+        assert!(none.starts_with("HTTP/1.1 404"), "{none:.40}");
+        assert!(server.people.all().is_empty(), "reading is not arriving");
+
+        // From the front page and from the board, signed out.
+        assert!(get(port, "/", "").contains("href=\"/blog\">Blog</a>"));
+        assert!(PAGE.contains("href=\"/blog\">Blog</a>"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

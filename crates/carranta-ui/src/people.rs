@@ -286,6 +286,15 @@ impl People {
         out
     }
 
+    /// Whose browser this is, if it is anybody's, without making it somebody's.
+    ///
+    /// For pages a stranger can reach from a search engine. A crawler carries no
+    /// cookie, so through [`People::arrive`] every page it read would be a new
+    /// person written to disk.
+    pub fn known(&self, token: &str) -> Option<String> {
+        self.book.lock().unwrap().devices.get(token).cloned()
+    }
+
     /// What somebody calls themselves.
     pub fn name(&self, principal: &str) -> String {
         self.book

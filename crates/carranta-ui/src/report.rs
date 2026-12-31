@@ -118,7 +118,7 @@ pub(crate) fn masthead(context: &str, links: &[(&str, &str)]) -> String {
 /// every page and not only the front one: signing in is about who you are
 /// wherever you are, and a strip that vanished when you left home read as
 /// being signed out.
-/// `active` names the lit pill, `history`, `corpus` or `account`, or
+/// `active` names the lit pill, `history`, `corpus`, `blog` or `account`, or
 /// nothing; a page that is none of them leaves them all quiet, which is
 /// itself an answer to where you are.
 pub(crate) fn masthead_as(
@@ -190,6 +190,15 @@ fn mast(
         b,
         "<a{} href=\"/corpus\">Across games</a>",
         if active == "corpus" {
+            " class=\"on\""
+        } else {
+            ""
+        },
+    );
+    let _ = write!(
+        b,
+        "<a{} href=\"/blog\">Blog</a>",
+        if active == "blog" {
             " class=\"on\""
         } else {
             ""
