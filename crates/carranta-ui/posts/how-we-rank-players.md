@@ -8,6 +8,7 @@ summary: Finished games change the ratings of everyone at the table. This is how
 - **Every place counts.** Coming second is better for your rating than coming fourth.
 - **Who you play matters.** Beating strong opponents earns more than beating weak ones.
 - **We show a cautious number.** It starts at 0 and usually climbs as you play, partly because we become surer of it.
+- **You can also order players by skill alone.** After 10 games, playing more doesn’t raise your place by itself.
 - **People and bots share one ranking.**
 - **We checked the calculation** against OpenSkill, a public rating library. Over 28,800 games, every rating matched, apart from rounding.
 
@@ -50,9 +51,20 @@ A game counts if somebody won it, and at least one person was still at the table
 
 If you leave early, the game still counts for you, at the place your seat finishes in. Otherwise the best move in a losing game would be to close the tab.
 
-Each bot version has its own rating, in the same ranking as everybody else. If the same bot sits in several chairs, each copy is rated separately.
+Each bot version has its own rating, in the same ranking as everybody else. In a game’s report, if the same bot sits in several chairs, each copy is rated separately.
 
 You can find the ratings in the **Ratings** tab of a game’s report. It shows each player’s rating and rank before and after that game.
+
+## Two ways to order the Players table
+
+The **Players** tab of the [statistics page](/corpus) lists whoever has played most first. That shows who is active, but not who is good. You can now switch it to **by skill**.
+
+- **The order is skill alone**, without subtracting the uncertainty. The cautious rating rises as we become surer of you, so ordering by it would keep favouring people who play a lot.
+- **You need 10 rated games to get a place.** One lucky win can move a newcomer a long way. Until then you’re listed as provisional, below everybody with a place.
+- **The uncertainty is still shown**, next to the skill. If two players are close and the uncertainty is large, don’t read much into who is ahead. Ten games is a compromise, and places can still change a lot after it.
+- **Each bot version is one player here**, however many chairs it has. We average the change over its copies and count one game. Games where every chair has the same bot version don’t count, because they don’t compare it with anybody.
+
+The skill here can differ from the one in a game’s report. The statistics page keeps different markets, different rules, and games with and without people apart, and works out skill separately for each.
 
 ## Checking the calculation
 

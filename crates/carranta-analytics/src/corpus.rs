@@ -24,7 +24,7 @@ use carranta_record::{Log, Payload};
 use crate::dice::{self, Audit};
 use crate::game;
 use crate::production;
-use crate::rating::{LuckAdjustment, Ratings};
+use crate::rating::{LuckAdjustment, Model, Rating, Ratings, finishing_order};
 use crate::stats::{benjamini_hochberg, clustered_share};
 
 /// The configuration a corpus is restricted to (§7.4's mandatory filters).
@@ -98,6 +98,10 @@ pub struct ActorStats {
     /// Per seat held: total production and final victory points, for the
     /// §10.4 residual.
     pub conversion: Vec<(f64, f64)>,
+    /// Skill as one player, however many chairs it held. See [`Corpus::rate`].
+    pub rating: Rating,
+    /// Games that moved `rating`.
+    pub rated: u32,
 }
 
 /// One line of the per-actor table, ready to print.
@@ -115,6 +119,9 @@ pub struct ActorRow {
     pub mean_vp: f64,
     /// Mean §10.4 conversion residual, when the corpus can fit the curve.
     pub residual: Option<f64>,
+    pub rating: Rating,
+    /// Games behind `rating`, which can be fewer than `games`.
+    pub rated: u32,
 }
 
 /// A per-turn aggregate that cannot be read without its `n` (§10.6.2).
@@ -337,6 +344,56 @@ impl Corpus {
         true
     }
 
+    /// Rate one finished game, with every copy of an agent as one player.
+    ///
+    /// Apart from [`Corpus::add`] because whether a game should count is the
+    /// caller's to know: the log does not say that everybody walked out. Call
+    /// it oldest game first, since a rating depends on the order.
+    ///
+    /// [`Corpus::ratings`] keys each copy on its own, which splits one bot's
+    /// evidence across its chairs. Here every copy goes in at the shared
+    /// rating and the actor takes the mean of what came out, so three chairs
+    /// at one table are one game's evidence and not three. A table with only
+    /// one actor says nothing about how it compares with anybody, and is
+    /// refused.
+    pub fn rate(&mut self, log: &Log) -> bool {
+        if !self.accepts(log) {
+            return false;
+        }
+        let Some(Payload::Ended { winner, vp }) = log.events.last().map(|e| &e.payload) else {
+            return false;
+        };
+        let who: Vec<Who> = log.created.seats.iter().map(Who::of).collect();
+        if winner.is_none() || who.iter().all(|w| *w == who[0]) {
+            return false;
+        }
+        let before: Vec<Rating> = who
+            .iter()
+            .map(|w| {
+                self.actors
+                    .get(w)
+                    .map_or_else(Rating::default, |a| a.rating)
+            })
+            .collect();
+        let after = Model::default().rate(&before, &finishing_order(*winner, vp, who.len()));
+        let mut sums: BTreeMap<Who, (f64, f64, f64)> = BTreeMap::new();
+        for (w, r) in who.into_iter().zip(after) {
+            let e = sums.entry(w).or_default();
+            e.0 += r.mu;
+            e.1 += r.sigma;
+            e.2 += 1.0;
+        }
+        for (w, (mu, sigma, n)) in sums {
+            let a = self.actors.entry(w).or_default();
+            a.rating = Rating {
+                mu: mu / n,
+                sigma: sigma / n,
+            };
+            a.rated += 1;
+        }
+        true
+    }
+
     /// Win rate by seat, the first-player-advantage question (A-4).
     ///
     /// A corpus with randomised seating makes this the honest measure; one
@@ -443,6 +500,8 @@ impl Corpus {
                     half_width,
                     mean_vp: a.vp as f64 / f64::from(a.seats.max(1)),
                     residual,
+                    rating: a.rating,
+                    rated: a.rated,
                 }
             })
             .collect();
@@ -517,6 +576,41 @@ mod tests {
             assert!((row.share - 0.25).abs() < 1e-12);
             assert_eq!(row.half_width, Some(0.0));
         }
+    }
+
+    #[test]
+    fn copies_of_an_agent_share_one_rating_and_one_game() {
+        // One person against three copies of one agent.
+        let (log, winner) = (1..50)
+            .find_map(|seed| {
+                let mut log = self_play(seed, TradeMode::Full);
+                log.created.seats[0] = carranta_record::SeatId::human(11);
+                let w = game::analyse(&log).expect("replayable").winner?;
+                Some((log, w))
+            })
+            .expect("a finished game");
+        let mut c = Corpus::new(Config::of(&log));
+        assert!(c.rate(&log));
+        let rating = |human: bool| {
+            let (_, a) = c
+                .actors
+                .iter()
+                .find(|(w, _)| matches!(w, Who::Human { .. }) == human)
+                .expect("both sides");
+            assert_eq!(a.rated, 1, "one game, whatever the chairs");
+            a.rating
+        };
+        let (person, agent) = (rating(true), rating(false));
+        // Skill is only handed over the table, so three chairs' mean moves a
+        // third as far as the person, the other way.
+        assert!((person.mu - 25.0 + 3.0 * (agent.mu - 25.0)).abs() < 1e-9);
+        if winner == 0 {
+            assert!(person.mu > agent.mu);
+        }
+
+        // Nobody else at the table, nothing learned.
+        let alone = self_play(1, TradeMode::Full);
+        assert!(!Corpus::new(Config::of(&alone)).rate(&alone));
     }
 
     #[test]
