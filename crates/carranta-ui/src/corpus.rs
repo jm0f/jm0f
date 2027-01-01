@@ -315,7 +315,9 @@ fn seats_block(s: &Section) -> String {
     block(&section_title(s), seats(&s.corpus))
 }
 
-/// The players twice over, by games and by skill, and the switch between.
+/// The players twice over, by skill and by games, and the switch between.
+///
+/// Skill first, because an order reads as a ranking whether or not it is one.
 ///
 /// One switch for the whole pane, so every configuration reads the same way
 /// round. The stylesheet shows the view whose radio is picked.
@@ -328,18 +330,18 @@ fn players_pane(sections: &[Section], names: &HashMap<u64, String>) -> String {
     };
     format!(
         "<div class=\"modes\">\
-         <input type=\"radio\" name=\"order\" id=\"orderGames\" checked>\
-         <label for=\"orderGames\">by games played</label>\
-         <input type=\"radio\" name=\"order\" id=\"orderSkill\">\
-         <label for=\"orderSkill\">by skill</label></div>\
-         <div class=\"views\"><div class=\"view\">{}</div>\
-         <div class=\"view\"><p class=\"blurb\">Players get a place after \
+         <input type=\"radio\" name=\"order\" id=\"orderSkill\" checked>\
+         <label for=\"orderSkill\">by skill</label>\
+         <input type=\"radio\" name=\"order\" id=\"orderGames\">\
+         <label for=\"orderGames\">by games played</label></div>\
+         <div class=\"views\"><div class=\"view\"><p class=\"blurb\">Players get a place after \
          {MIN_RATED} rated games. From then on, playing more doesn’t raise \
          anybody by itself. <a style=\"color:var(--primary);\
          text-underline-offset:.15em\" href=\"/blog/how-we-rank-players\">\
-         How we rank players</a></p>{}</div></div>",
-        view(actors),
+         How we rank players</a></p>{}</div>\
+         <div class=\"view\">{}</div></div>",
         view(by_skill),
+        view(actors),
     )
 }
 
@@ -775,6 +777,7 @@ mod tests {
         history.push(late);
 
         let html = page(&history, &NoAliases, &nobody_who());
+        assert!(html.contains("id=\"orderSkill\" checked"), "skill opens");
         let skill = &html[html.find("by skill</label>").expect("the switch")..];
         let skill = &skill[skill.find(">uncertainty</th>").expect("the table")..];
         let (placed, waiting) = skill.split_once("Provisional").expect("both groups");

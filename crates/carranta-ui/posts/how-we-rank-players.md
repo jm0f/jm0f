@@ -8,7 +8,7 @@ summary: Finished games change the ratings of everyone at the table. This is how
 - **Every place counts.** Coming second is better for your rating than coming fourth.
 - **Who you play matters.** Beating strong opponents earns more than beating weak ones.
 - **We show a cautious number.** It starts at 0 and usually climbs as you play, partly because we become surer of it.
-- **You can also order players by skill alone.** After 10 games, playing more doesn’t raise your place by itself.
+- **The Players table is ordered by skill alone.** After 10 games, playing more doesn’t raise your place by itself.
 - **People and bots share one ranking.**
 - **We checked the calculation** against OpenSkill, a public rating library. Over 28,800 games, every rating matched, apart from rounding.
 
@@ -57,7 +57,9 @@ You can find the ratings in the **Ratings** tab of a game’s report. It shows e
 
 ## Two ways to order the Players table
 
-The **Players** tab of the [statistics page](/corpus) lists whoever has played most first. That shows who is active, but not who is good. You can now switch it to **by skill**.
+The **Players** tab of the [statistics page](/corpus) lists players **by skill**. You can switch it to **by games played**, which shows who is most active, along with their average points and conversion.
+
+Here is how the skill order works:
 
 - **The order is skill alone**, without subtracting the uncertainty. The cautious rating rises as we become surer of you, so ordering by it would keep favouring people who play a lot.
 - **You need 10 rated games to get a place.** One lucky win can move a newcomer a long way. Until then you’re listed as provisional, below everybody with a place.
