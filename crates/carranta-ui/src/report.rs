@@ -3567,6 +3567,7 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
                 ("tabResult", "Result"),
                 ("tabRatings", "Ratings"),
                 ("tabTurns", "Time"),
+                ("tabDice", "Dice"),
             ],
         ),
         (
@@ -3676,8 +3677,8 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     b.push_str("<section>");
     b.push_str(&card_head(
         "Overview",
-        "What was played, and under it the dice it was played with: the facts \
-         that belong to the whole table rather than to any seat.",
+        "What was played: the facts that belong to the whole table rather than \
+         to any seat.",
     ));
     b.push_str(T_OPEN);
     b.push_str("<thead>");
@@ -3712,8 +3713,8 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     ));
     b.push_str("</tbody>");
     b.push_str(T_CLOSE);
-    // The section stays open for the dice, which are built further down.
-    let mut overview = std::mem::take(&mut b);
+    b.push_str("</section>");
+    panes.push(("Overview", std::mem::take(&mut b)));
 
     // ---- the result ---------------------------------------------------------
     // The five things that score (R-11.3), each as how many were held and, in
@@ -3875,9 +3876,10 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     panes.push(("Ratings", std::mem::take(&mut b)));
 
     // ---- the dice -----------------------------------------------------------
-    // Under Overview rather than Income: one pair of dice served every seat, and
+    // Under Summary rather than Income: one pair of dice served every seat, and
     // what each seat made of them is Expected vs actual.
     let total: u32 = r.rolls.iter().sum();
+    b.push_str("<section>");
     b.push_str(&card_head(
         "Dice",
         "No p-value, deliberately (§10.1). Across enough games one in twenty \
@@ -3999,8 +4001,7 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     b.push_str(T_CLOSE);
     b.push_str("</section>");
 
-    overview.push_str(&std::mem::take(&mut b));
-    panes.push(("Overview", overview));
+    panes.push(("Dice", std::mem::take(&mut b)));
 
     // ---- production ---------------------------------------------------------
     // Every card that reached a hand or left it, by what moved it. This is the
@@ -5673,7 +5674,7 @@ mod tests {
         );
         // Every pane is filled: a name that matches no report leaves a hole.
         let panes: Vec<&str> = html.split("<div class=\"pane pane").skip(1).collect();
-        assert_eq!(panes.len(), 26);
+        assert_eq!(panes.len(), 27);
         for p in panes {
             let (name, body) = p.split_once("\">").unwrap();
             assert!(body.starts_with("<section>"), "{name} is empty");
