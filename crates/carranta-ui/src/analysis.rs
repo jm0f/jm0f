@@ -2119,7 +2119,20 @@ fn ways(n: u8) -> u32 {
     6u32.saturating_sub((i32::from(n) - 7).unsigned_abs())
 }
 
-/// One turn of the game./// One turn of the game.
+/// How many turns a saved game ran: every one that was ended, and the one
+/// that won it, which never is. The setup placements are not turns. The same
+/// count as `turns_of` without replaying the game, for a list of many.
+pub fn turns_played(saved: &Saved) -> usize {
+    use carranta_core::action::Action;
+    let ended = saved
+        .moves
+        .iter()
+        .filter(|s| matches!(s, Step::Move(Action::EndTurn)))
+        .count();
+    ended + usize::from(saved.winner.is_some())
+}
+
+/// One turn of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Turn {
     /// Whose turn it was.
@@ -2139,7 +2152,8 @@ pub struct Turn {
 
 /// Cut a game into its turns.
 ///
-/// A turn is what falls between two `EndTurn`s, and the setup placements are
+/// A turn is what falls between two `EndTurn`s, or between the last of them and
+/// the win, which ends the game rather than the turn. The setup placements are
 /// not one: they are dealt before anybody has a turn to take, so counting them
 /// would hand the first seat a turn several times the size of any other.
 ///
@@ -2203,6 +2217,15 @@ fn turns_of(saved: &Saved) -> Vec<Turn> {
                 }
             }
         }
+    }
+    // The winning turn has no end of its own. Left out, its time went missing
+    // and the count came out one short of the turn the board stopped on.
+    if playing && saved.winner.is_some() {
+        out.push(Turn {
+            seat: state.to_act as usize,
+            actions,
+            millis,
+        });
     }
     out
 }
@@ -3053,13 +3076,8 @@ mod tests {
             let s = study(&g, std::slice::from_ref(&g)).expect("it studies");
             let seats = s.report.players as usize;
             // A point per turn, on the same boundaries the turns table uses,
-            // and one more for the winning turn, which never ends.
-            assert!(
-                (s.turns.len()..=s.turns.len() + 1).contains(&s.series.turns()),
-                "seed {seed}: {} points for {} turns",
-                s.series.turns(),
-                s.turns.len()
-            );
+            // the winning one included.
+            assert_eq!(s.series.turns(), s.turns.len(), "seed {seed}");
             for seat in 0..seats {
                 // Cumulative, so neither line ever falls.
                 for pair in s.series.actual.windows(2) {
@@ -3259,8 +3277,16 @@ mod tests {
             let g = played(seed);
             let s = study(&g, std::slice::from_ref(&g)).expect("it studies");
             let seats = s.report.players as usize;
-            // One turn per `EndTurn`, which is what the report counts as well.
-            assert_eq!(s.turns.len() as u32, s.report.turns, "seed {seed}");
+            // One turn per `EndTurn`, and the one that won it.
+            let won = u32::from(g.winner.is_some());
+            assert_eq!(s.turns.len() as u32, s.report.turns + won, "seed {seed}");
+            assert_eq!(s.turns.len(), turns_played(&g), "seed {seed}");
+            // And the number the board stops on is the same one.
+            let board =
+                crate::game::Session::resume(g.seats, g.seed, g.mode, g.rules, &g.moves).unwrap();
+            if g.winner.is_some() {
+                assert_eq!(board.turn_of_play() as usize, s.turns.len(), "seed {seed}");
+            }
             let total: u32 = s.turns.iter().map(|t| t.actions).sum();
             // Every action in a turn is an action in the game, and the setup
             // placements are the ones left over.

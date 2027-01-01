@@ -40,7 +40,7 @@ pub struct Open {
     /// Whether anybody has moved on it yet. A table can sit dealt and untouched,
     /// and "on turn 1" is a poor way of saying so.
     pub started: bool,
-    /// The turn it is on, counting from one, which is how far along it is. Turns
+    /// The turn it is on, counting from one and nought during the setup, which is how far along it is. Turns
     /// rather than moves, because that is the unit the report counts a game in.
     pub turns: u32,
     pub winner: Option<u8>,
@@ -364,10 +364,10 @@ fn joining(open: &[Open]) -> String {
     for t in live {
         // Which turn it is on rather than how many are done, because that is
         // what a live table has: a game in its seventh turn is on turn seven.
-        let played = if t.started {
-            format!("turn {}", t.turns)
-        } else {
-            "not started".to_string()
+        let played = match (t.started, t.turns) {
+            (false, _) => "not started".to_string(),
+            (true, 0) => "setting up".to_string(),
+            (true, n) => format!("turn {n}"),
         };
         // Both when both, because they answer different questions and one does
         // not imply the other. Yours says why it is on your list; listed says it
@@ -539,7 +539,7 @@ pub(crate) fn list(games: &[Saved], lines: &[MineLine], all: bool, owner: Option
                 None => "·".to_string(),
             },
             // Turns rather than moves: the same figure the analytics count by.
-            turns = turns_of(g),
+            turns = crate::analysis::turns_played(g),
             place = match line.position {
                 Some(1) => "1st".to_string(),
                 Some(2) => "2nd".to_string(),
@@ -567,16 +567,6 @@ pub(crate) fn list(games: &[Saved], lines: &[MineLine], all: bool, owner: Option
         );
     }
     b
-}
-
-/// Turns in a saved game, counted the way the analytics count them.
-fn turns_of(g: &Saved) -> usize {
-    use crate::game::Step;
-    use carranta_core::action::Action;
-    g.moves
-        .iter()
-        .filter(|s| matches!(s, Step::Move(Action::EndTurn)))
-        .count()
 }
 
 /// A card's heading, with its rule behind it, as the report does it.
@@ -1135,8 +1125,9 @@ mod tests {
         assert!(html.contains("href=\"/ffff-ffff-ffff/\""));
         assert!(html.contains("href=\"/ffff-ffff-ffff/analytics\""));
         // Turns, counted the way the report counts them, not moves.
-        assert_eq!(turns_of(&g), 2);
-        assert!(html.contains("<td>2</td>"));
+        // Two were ended and the third was won.
+        assert_eq!(crate::analysis::turns_played(&g), 3);
+        assert!(html.contains("<td>3</td>"));
     }
 
     #[test]

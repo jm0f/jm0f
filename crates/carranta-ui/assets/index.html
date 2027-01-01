@@ -2682,7 +2682,7 @@ function render() {
     h.className = 'logTurn';
     const n = document.createElement('span');
     n.textContent = g.turn === 0 ? 'new game'
-      : g.setup ? `setup ${g.turn}` : `turn ${g.turn}`;
+      : g.setup ? `setup ${g.turn}` : `turn ${turnOfPlay(v, g.turn)}`;
     // How long the turn took, from the clock that was already measuring it.
     // Every finished turn carries one, including the ones a bot answered in a
     // few milliseconds: those used to truncate to zero seconds and then be
@@ -2768,6 +2768,12 @@ const seatName = (v, s) => {
   // list, because a name invented on the server would be a second opinion.
   return botName(v, s);
 };
+// The server numbers every turn in one sequence, setup placements first, and
+// that number is what the log groups by and the turn lengths are indexed by.
+// What a turn is *called* starts after them: the first roll is turn one, here
+// as in the games list and the analytics.
+const placements = (v) => 2 * v.players;
+const turnOfPlay = (v, n) => n - placements(v);
 // Whether anybody is at the keyboard for this page, or it is being watched.
 const watching = (v) => v.you < 0;
 
@@ -3437,7 +3443,7 @@ function buildGlyph(name, hex) {
 // A timed game counts down; an untimed one counts up. Past zero it keeps going
 // and shows the overrun, because a clock frozen at 0:00 reads as broken.
 let clockBase = 0, clockAt = 0, clockDown = false, clockWho = null;
-let clockTurns = 0, clockSetup = true, clockGame = 0;
+let clockTurns = 0, clockPlacements = 0, clockSetup = true, clockGame = 0;
 function clockFrom(v) {
   clockDown = v.clock !== 'off';
   clockAt = Date.now();
@@ -3447,6 +3453,7 @@ function clockFrom(v) {
   const row = document.querySelector('.clockRow');
   if (row) row.classList.toggle('soloClock', !clockDown);
   clockTurns = v.turns || 0;
+  clockPlacements = placements(v);
   clockSetup = !!v.inSetup;
   const seats = v.seats.map(s => ({
     seat: s.seat, left: s.timeLeft, running: !!s.onClock, name: seatName(v, s.seat),
@@ -3508,7 +3515,7 @@ function tickClock() {
   // and saying it twice made the line read as two facts when it is one.
   if (turns) {
     turns.textContent = !clockDown ? 'elapsed'
-      : clockSetup ? `setup ${clockTurns}` : `turn ${clockTurns}`;
+      : clockSetup ? `setup ${clockTurns}` : `turn ${clockTurns - clockPlacements}`;
   }
   // The game's own running time, which only ever counts up. It runs on the same
   // second as the turn clock so the two never disagree by a tick.

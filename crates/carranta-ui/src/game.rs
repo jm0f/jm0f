@@ -1041,6 +1041,14 @@ impl Session {
         self.turns
     }
 
+    /// Which turn of play this is, counting from one, or nought while the
+    /// board is still being dealt. The placements are numbered too, two a
+    /// seat, but nobody calls one a turn: this is the number every page says,
+    /// and `turn_no` the one the log and the clock keep their place by.
+    pub fn turn_of_play(&self) -> u32 {
+        self.turns.saturating_sub(2 * u32::from(self.seats))
+    }
+
     /// Seconds each finished turn took, oldest first.
     pub fn turn_ms(&self) -> &[u32] {
         &self.turn_ms
@@ -4533,6 +4541,7 @@ mod tests {
             9,
             "eight placement turns, then the first of play"
         );
+        assert_eq!(s.turn_of_play(), 1, "which is what it is called");
     }
 
     #[test]
@@ -4543,6 +4552,7 @@ mod tests {
             s.act(0, v).expect("a legal placement");
         }
         assert_eq!(s.turn_no(), 7);
+        assert_eq!(s.turn_of_play(), 1);
     }
 
     #[test]
