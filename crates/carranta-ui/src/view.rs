@@ -90,6 +90,10 @@ pub struct Room {
     /// its own: it knows which seats hold people, and a chair being kept for
     /// somebody looks exactly like a bot's from there.
     pub held: u8,
+    /// Which seats are a person's, here or away. `people` is who the table is
+    /// waiting for, and somebody who stepped out is not in it: naming seats
+    /// from that list renamed them, and would renumber the bots around them.
+    pub persons: u8,
     pub ready_seats: u8,
     /// Whether the people here may talk to each other right now.
     ///
@@ -343,6 +347,12 @@ fn render_room(
         "heldSeats",
         (0..seats as u8)
             .filter(|s| room.held >> s & 1 == 1)
+            .map(i64::from),
+    );
+    j.ints(
+        "persons",
+        (0..seats as u8)
+            .filter(|s| room.persons >> s & 1 == 1)
             .map(i64::from),
     );
     j.ints(

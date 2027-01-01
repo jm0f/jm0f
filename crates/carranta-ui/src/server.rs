@@ -635,6 +635,7 @@ impl Table {
             ready: self.ready_count().0,
             of: self.ready_count().1,
             held: bits(self.chairs.iter().map(|c| *c == Chair::Open)),
+            persons: bits(self.chairs.iter().map(|c| c.key().is_some())),
             ready_seats: bits(self.ready.iter().copied()),
             // A room always talks, whatever the table was dealt with. See `say`.
             chat_open: self.chat || self.in_lobby(),
@@ -2243,17 +2244,53 @@ impl Server {
     /// Read and replayed on every request rather than cached. A game is a few
     /// hundred bytes and replaying it costs microseconds, so a cache here would
     /// be a second copy of the truth to keep in step for no gain.
-    fn stored(&self, id: &str) -> Option<String> {
+    ///
+    /// For whoever is asking: from their own chair if the file has them in one,
+    /// and as somebody watching if it does not. Seats are drawn, so the reader
+    /// is as likely to be in the last one as the first, and a chair that is not
+    /// theirs is a hand they were never shown.
+    fn stored(&self, id: &str, player: &str) -> Option<String> {
+        use crate::people::Aliases;
         let saved = self.store.load(id)?;
-        let session = Session::resume(
+        let chairs = &saved.setup.chairs;
+        // Through the aliases, so a game played as a guest is still yours once
+        // the guest has an account, as it is on the list this is opened from.
+        let me = self.people.resolve(player);
+        let seat = chairs
+            .iter()
+            .position(|c| !player.is_empty() && c.is_person() && self.people.resolve(&c.who) == me)
+            .map(|s| s as u8);
+        let readers: Vec<u8> = seat.into_iter().collect();
+        let mut session = Session::resume_for(
             saved.seats,
             saved.seed,
             saved.mode,
             saved.rules,
             &saved.moves,
+            &readers,
         )?
-        .with_name(&saved.name);
-        Some(view::render(&session))
+        .with_game(&saved.setup.game)
+        .with_public(saved.setup.public)
+        .with_pace(saved.setup.pace)
+        .with_clock(saved.setup.clock)
+        .with_discard_secs(saved.setup.discard_secs)
+        .with_bank_exact(saved.setup.bank_exact)
+        .with_log(saved.setup.log)
+        .with_record(saved.times.clone())
+        .with_recorded_agents(chairs.iter().map(|c| c.agent.clone()).collect());
+        let mut people = Vec::new();
+        for (s, c) in chairs.iter().enumerate().filter(|(_, c)| c.is_person()) {
+            session.name_seat(s as u8, &c.name);
+            people.push(s as u8);
+        }
+        session.seat_people(&people);
+        let room = view::Room {
+            chat_setting: saved.setup.chat,
+            chat_open: saved.setup.chat,
+            persons: bits(chairs.iter().map(SavedChair::is_person)),
+            ..view::Room::default()
+        };
+        Some(view::render_all(&session, seat, room, &[], &[], None))
     }
 
     /// Write the live game down, as it stands.
@@ -2951,7 +2988,7 @@ impl Server {
                         // than played: hand it back as it stands. Nothing ticks,
                         // because nothing is waiting.
                         drop(tables);
-                        return match self.stored(&id) {
+                        return match self.stored(&id, &player) {
                             Some(p) => respond(&mut stream, 200, "application/json", p.as_bytes()),
                             None => respond(&mut stream, 404, "text/plain", b"no such game"),
                         };
@@ -4599,6 +4636,82 @@ mod tests {
         assert!(server.store().load(&broken.id).is_some());
         assert!(!server.seat(&broken.id), "it cannot be taken up");
         assert!(server.store().load(&broken.id).is_none(), "so it is gone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_finished_game_is_read_from_the_readers_own_chair() {
+        // It used to be read from seat nought whoever was asking, so a person
+        // drawn fourth saw the first bot's hand under "you" and their own win
+        // put down to a bot.
+        let dir = std::env::temp_dir().join(format!("carranta-chair-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let server = Server::new(4, 1, TradeMode::Full, &dir);
+        let mut s = Session::new(4, 3, TradeMode::Full);
+        s.play_out();
+        let winner = s.winner().expect("played out");
+        let loser = (winner + 1) % 4;
+        let steps = s.moves().len() as u32;
+        let (me, other) = ("keytest0000000000", "keytest0000000001");
+        let mut chairs = vec![SavedChair::bot_as("llm-jev@4"); 4];
+        chairs[winner as usize] = SavedChair::person(me, "Diet Coke");
+        chairs[loser as usize] = SavedChair::person(other, "");
+        let saved = Saved {
+            id: game_id(78),
+            seats: 4,
+            seed: 3,
+            mode: TradeMode::Full,
+            rules: s.rules(),
+            name: "you".to_string(),
+            by: me.to_string(),
+            dealt: now(),
+            winner: Some(winner),
+            setup: Setup {
+                game: "Kitchen table".to_string(),
+                chat: true,
+                chairs,
+                ..Setup::default()
+            },
+            moves: s.moves().to_vec(),
+            times: (1..=steps).map(|n| n * 1000).collect(),
+        };
+        server.store().save(&saved).expect("written");
+
+        let mine = server.stored(&saved.id, me).expect("readable");
+        assert!(mine.contains(&format!("\"you\":{winner},")));
+        assert!(mine.contains("\"youName\":\"Diet Coke\""));
+        assert!(mine.contains("You win"));
+        assert!(mine.contains("\"game\":\"Kitchen table\""));
+        assert!(mine.contains("\"chat\":true"));
+        assert!(mine.contains("\"bot\":\"llm-jev@4\""));
+        assert!(
+            mine.contains(&format!("\"elapsed\":{steps},")),
+            "its real length"
+        );
+        let (a, b) = (winner.min(loser), winner.max(loser));
+        assert!(mine.contains(&format!("\"persons\":[{a},{b}]")));
+        // Every step took a second, so every turn took whole ones.
+        let turns = mine.split("\"turnMs\":[").nth(1).expect("sent");
+        let turns = turns.split(']').next().expect("closed");
+        assert!(
+            turns
+                .split(',')
+                .all(|t| t.parse::<u32>().is_ok_and(|t| t >= 1000 && t % 1000 == 0)),
+            "{turns}"
+        );
+
+        let theirs = server.stored(&saved.id, other).expect("readable");
+        assert!(theirs.contains(&format!("\"you\":{loser},")));
+        assert!(!theirs.contains("You win"), "it was not them");
+
+        // Anybody else is watching, and is shown nobody's cards.
+        for stranger in ["keytest0000000002", ""] {
+            let seen = server.stored(&saved.id, stranger).expect("readable");
+            assert!(seen.contains("\"you\":-1,"));
+            assert!(seen.contains("\"yourHand\":[0,0,0,0,0]"));
+            assert!(seen.contains("\"yourDev\":[0,0,0,0,0]"));
+            assert!(!seen.contains("You win"));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
