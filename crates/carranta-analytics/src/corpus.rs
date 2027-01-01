@@ -258,8 +258,10 @@ impl Corpus {
         };
 
         self.games += 1;
-        // The winning turn is a turn, though nobody gets to end it.
-        self.turns += u64::from(summary.turns) + u64::from(summary.winner.is_some());
+        // The turn a game won on, or stopped on, is a turn though nobody ended
+        // it. Play begins once everybody has placed two settlements and roads.
+        let begun = summary.actions >= 4 * u32::from(summary.players);
+        self.turns += u64::from(summary.turns) + u64::from(begun);
         let seats = summary.players as usize;
         for p in 0..seats {
             self.seat_games[p] += 1;

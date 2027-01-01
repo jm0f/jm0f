@@ -10,6 +10,7 @@ summary: Our bots used to choose one move at a time. The new one thinks its turn
 - **Most of the gain came from planning, not from training.** A search with hand-written judgement already beat bot 1798 clearly.
 - **Training added to that, and then slowed down.** The first two rounds helped a lot, the next two a little, and we couldn’t show that the fifth helped at all.
 - **A different opening made it stronger still.** It now places its first settlements and roads by the race to ten points.
+- **Jev found it much harder to beat.** In a small test, TypeSafe’s model won 5 of 40 games against three planners. It had won 23 of 40 on the same boards against bot 1798.
 - **It now plays every empty seat,** unless you pick another bot in the lobby. The previous default is still there.
 
 ## One move at a time
@@ -109,9 +110,34 @@ Both gains are clear. It also beat the specialist, bot 642, a little more often:
 
 It’s a humbling result. The planner’s own way plays its 12 most promising spots out to the end of the opening. Asking how soon each place could win still does better.
 
+## Against Jev
+
+Jev is TypeSafe’s general decision model. It was never trained on Carranta, and until now it was the strongest player we had measured: it won [62 of 100 games](/blog/jev-race) against three copies of bot 1798. We said then that our next bot would have to face it.
+
+So Jev played alone against three planners, with the race opening. We used 10 of the 25 boards from that test, each played from all four chairs, and asked Jev exactly the same questions. Only its opponents changed.
+
+<figure>
+<div class="span" style="--c:#6B5B4C"><span>Against three 1798s<small>40 games</small></span><span class="on"><i class="even" style="left:25.0%"></i><i class="from" style="left:40.5%;width:34.0%"></i><i class="at" style="left:57.5%"></i></span><b>58%</b></div>
+<div class="span" style="--c:#E8542F"><span>Against three planners<small>40 games, same boards</small></span><span class="on"><i class="even" style="left:25.0%"></i><i class="from" style="left:3.1%;width:18.8%"></i><i class="at" style="left:12.5%"></i></span><b>13%</b></div>
+<figcaption>Share of games won by Jev on the same 10 boards, with 95% intervals. The scale runs from 0 to 100%, and the dashed line marks 25%, an even share.</figcaption>
+</figure>
+
+| Jev, 40 games each | Against three 1798s | Against three planners |
+| --- | ---: | ---: |
+| Games won | 23 | 5 |
+| Average finishing place | 1.53 | 2.95 |
+| Average points | 8.7 | 6.1 |
+
+Compared board by board, Jev’s share of wins fell by 45 percentage points, with a margin from 22 to 69. That’s a clear drop, even in a test this small.
+
+Jev may still be better than bot 1798. Under the same limits on what it could see, bot 1798 won 2 of 40 games against the planners on these boards. But 5 against 2 is too close to call.
+
+There’s a practical difference too. Jev’s 40 games cost 89 cents. The planner runs on our own server, with no charge per game.
+
 ## What this doesn’t show
 
-- **How it does against people.** All of these games were between bots.
+- **How it does against people.** None of these games had a person in them.
+- **Exactly how far ahead of Jev it is.** Ten boards show that the planner is a much harder opponent than bot 1798. They don’t pin down the size of the gap.
 - **That every part matters.** Some parts, like playing out the opening, made no difference we could measure when we left them out.
 - **That it can’t be beaten.** Our bots have surprised us before: one can beat a stronger bot by exploiting a single weakness. The trick we know about doesn’t work on the planner, but there may be others.
 
