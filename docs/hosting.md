@@ -40,7 +40,8 @@ inactivity, which is most of them.
 ## Railway
 
 The choice, at **$5 a month**, on Hobby. Live at
-`carranta-production.up.railway.app`.
+`carranta.xyz`. The address it started at, `carranta-production.up.railway.app`,
+forwards there.
 
 Railway bills actual per-second consumption rather than a reserved size, and
 this process consumes almost nothing: a few megabytes of memory and CPU only
@@ -129,6 +130,13 @@ Four things to set in the dashboard, none of which belong in a file:
    happens not to offer accounts rather than a broken one. `PUBLIC_ORIGIN` is
    `https://your.domain` with no trailing path, and the redirect Google must have
    registered is that plus `/signin/done`. See `accounts.md`.
+
+   `PUBLIC_ORIGIN` also decides the one address this server lives at. A page
+   asked for under any other name is forwarded to the same page there, and a
+   guest is carried across with their games, since their cookie cannot be. So
+   moving house is: attach the new domain, register its redirect with Google,
+   change this variable. The old domain has to stay attached to go on
+   forwarding.
 4. **Install the Railway GitHub App on the repository, and then switch
    auto-deploy on.** Two steps, not one, and the first is silent about the
    second. Connecting Railway to GitHub through OAuth is enough to *read* a repo

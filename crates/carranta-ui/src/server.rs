@@ -911,6 +911,13 @@ pub struct Server {
     provider: Option<Box<dyn crate::signin::Exchange>>,
     /// Sign-ins begun and not yet come back.
     pending: crate::signin::Pending,
+    /// The one address this server lives at, as `https://host`, or `None`,
+    /// which is a server that answers to whatever it is called. Every other
+    /// name it is reached by forwards here. From `PUBLIC_ORIGIN`.
+    origin: Option<String>,
+    /// Browsers on their way from a former address to this one. Not `pending`:
+    /// a code for one must never be good as a state for the other.
+    moving: crate::signin::Pending,
     /// Every champion this server can seat, loaded once at startup from files
     /// on disk. Which software is *available* is a fact about the server, the
     /// way the store directory is; which of them is *seated* is a fact about a
@@ -1079,6 +1086,8 @@ impl Server {
             provider: crate::signin::Google::from_env()
                 .map(|g| Box::new(g) as Box<dyn crate::signin::Exchange>),
             pending: crate::signin::Pending::new(),
+            origin: std::env::var("PUBLIC_ORIGIN").ok().and_then(|o| origin(&o)),
+            moving: crate::signin::Pending::new(),
             champions: Vec::new(),
             flagship: None,
             model: None,
@@ -1257,6 +1266,76 @@ impl Server {
                 None => session.seat_house(seat),
             }
         }
+    }
+
+    /// The same, living at this address.
+    #[cfg(test)]
+    fn at_origin(mut self, at: &str) -> Self {
+        self.origin = origin(at);
+        self
+    }
+
+    /// Where a page asked for under a former address is now, as a redirect.
+    ///
+    /// A cookie belongs to one host, so a plain redirect would make a stranger
+    /// of every guest and lose them their games. Somebody known is therefore
+    /// sent by way of `/moved` with a code that is good once, for ten minutes.
+    /// The code and not the token: an address ends up in logs and histories.
+    fn forward(
+        &self,
+        stream: &mut TcpStream,
+        origin: &str,
+        target: &str,
+        token: &str,
+    ) -> std::io::Result<()> {
+        if self.people.known(token).is_some() {
+            // The destination is kept here rather than put in the address, so
+            // there is nothing in the address to point somewhere else. Neither
+            // half can hold a space: one is a checked key, the other was split
+            // out of the request line on them.
+            let code = self.moving.begin(&format!("{token} {target}"));
+            return redirect_with(stream, &format!("{origin}/moved?code={code}"), "");
+        }
+        // Permanent, which is what a search engine needs to hear, and still
+        // `no-store`, so no browser remembers it past the day it is wrong.
+        redirect_as(
+            stream,
+            "301 Moved Permanently",
+            &format!("{origin}{target}"),
+            "",
+        )
+    }
+
+    /// The other end of [`Server::forward`]: the browser becomes here who it
+    /// was there, and goes on to the page it asked for.
+    fn arrive_moved(
+        &self,
+        stream: &mut TcpStream,
+        query: &str,
+        carried: &str,
+    ) -> std::io::Result<()> {
+        let held = param(query, "code").and_then(|c| self.moving.finish(&c));
+        let Some((token, target)) = held.as_deref().and_then(|h| h.split_once(' ')) else {
+            return redirect_with(stream, "/", "");
+        };
+        // Whoever this browser already is here wins, if they have an account or
+        // a game to lose. A guest who has only looked around does not.
+        let settled = self.people.known(carried).is_some_and(|who| {
+            self.people.has_account(&who)
+                || self
+                    .store
+                    .all()
+                    .iter()
+                    .any(|g| g.setup.chairs.iter().any(|c| c.who == who))
+        });
+        let set = if settled || self.people.known(token).is_none() {
+            String::new()
+        } else {
+            cookie_header(token)
+        };
+        // Absolute, so that a target beginning `//` is a path and not a host.
+        let origin = self.origin.as_deref().unwrap_or("");
+        redirect_with(stream, &format!("{origin}{target}"), &set)
     }
 
     /// The same, signing people in through something other than Google.
@@ -2449,6 +2528,7 @@ impl Server {
         // Headers, for the body length only.
         let mut length = 0usize;
         let mut cookies = String::new();
+        let mut host = String::new();
         loop {
             let mut line = String::new();
             if reader.read_line(&mut line)? == 0 {
@@ -2470,6 +2550,11 @@ impl Server {
             {
                 cookies = v.trim().to_string();
             }
+            if let Some((k, v)) = line.split_once(':')
+                && k.eq_ignore_ascii_case("host")
+            {
+                host = v.trim().to_ascii_lowercase();
+            }
         }
         if length > MAX_BODY {
             return respond(&mut stream, 413, "text/plain", b"body too large");
@@ -2480,6 +2565,7 @@ impl Server {
         }
         let body = String::from_utf8_lossy(&body).to_string();
 
+        let target = path.as_str();
         let (path, query) = match path.split_once('?') {
             Some((p, q)) => (p, q),
             None => (path.as_str(), ""),
@@ -2523,6 +2609,23 @@ impl Server {
             // enrolling on it would mean a new person every few seconds for
             // ever, from the one caller that is definitely not a person.
             || path == "/health";
+
+        // Pages only. A board left open at a former address keeps asking there
+        // and is answered there: its requests could not follow a redirect to
+        // another host, and would strand somebody in the middle of a game. The
+        // health check is asked under a name of the platform's own.
+        if method == "GET"
+            && !anonymous
+            && !path.starts_with("/api/")
+            && let Some(origin) = self.origin.as_deref()
+        {
+            if !host.is_empty() && !is_at(origin, &host) && target.starts_with('/') {
+                return self.forward(&mut stream, origin, target, &carried);
+            }
+            if game.is_none() && path == "/moved" {
+                return self.arrive_moved(&mut stream, query, &carried);
+            }
+        }
         // The blog too, as far as making anybody new goes: it is the one place
         // here that search engines are meant to read. Somebody already known is
         // still recognised, because the header says who they are.
@@ -3410,8 +3513,13 @@ fn split_game(path: &str) -> (Option<String>, &str) {
 /// puts an invite's receiver on their table's own address, so reloading is a
 /// reload and not a second deal.
 fn redirect_with(stream: &mut TcpStream, to: &str, extra: &str) -> std::io::Result<()> {
+    redirect_as(stream, "303 See Other", to, extra)
+}
+
+/// A redirect with a status of the caller's choosing.
+fn redirect_as(stream: &mut TcpStream, status: &str, to: &str, extra: &str) -> std::io::Result<()> {
     let head = format!(
-        "HTTP/1.1 303 See Other\r\n\
+        "HTTP/1.1 {status}\r\n\
          Location: {to}\r\n\
          Content-Length: 0\r\n\
          Cache-Control: no-store\r\n\
@@ -3420,6 +3528,23 @@ fn redirect_with(stream: &mut TcpStream, to: &str, extra: &str) -> std::io::Resu
     );
     stream.write_all(head.as_bytes())?;
     stream.flush()
+}
+
+/// An origin as it is written in the settings, tidied, or nothing if it is not
+/// one: a typo there should not forward everybody to it.
+fn origin(said: &str) -> Option<String> {
+    let said = said.trim().trim_end_matches('/').to_ascii_lowercase();
+    let host = said
+        .strip_prefix("https://")
+        .or_else(|| said.strip_prefix("http://"))?;
+    (!host.is_empty() && !host.contains(['/', ' ', '@', '?', '#'])).then_some(said)
+}
+
+/// Whether a `Host:` header names this origin, default port or not.
+fn is_at(origin: &str, host: &str) -> bool {
+    let (scheme, ours) = origin.split_once("://").unwrap_or(("", origin));
+    let port = if scheme == "https" { ":443" } else { ":80" };
+    ours.trim_end_matches(port) == host.trim_end_matches(port)
 }
 
 /// Unix milliseconds, or zero if the clock is behind 1970.
@@ -6733,6 +6858,79 @@ mod tests {
         assert_eq!(cookie("carrantaX=abc123def456ghi7", "carranta"), None);
         assert_eq!(cookie("", "carranta"), None);
         assert_eq!(cookie("carranta", "carranta"), None);
+    }
+
+    #[test]
+    fn a_former_address_forwards_and_takes_its_guests_along() {
+        let dir = std::env::temp_dir().join(format!("carranta-moved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = listener.local_addr().expect("bound").port();
+        let server: &'static Server = Box::leak(Box::new(
+            Server::new(4, 29, TradeMode::Full, &dir).at_origin("https://new.example/"),
+        ));
+        std::thread::spawn(move || server.serve(listener));
+        let at = |host: &str, path: &str, token: &str| {
+            ask(
+                port,
+                &format!(
+                    "GET {path} HTTP/1.1\r\nhost: {host}\r\n\
+                     Cookie: {PLAYER_COOKIE}={token}\r\nConnection: close\r\n\r\n"
+                ),
+            )
+        };
+        let to = |answer: &str| {
+            answer
+                .lines()
+                .find_map(|l| l.strip_prefix("Location: "))
+                .unwrap_or_default()
+                .to_string()
+        };
+
+        // A stranger goes straight to the same page, query and all.
+        let moved = at("old.example", "/blog?a=b", "");
+        assert!(moved.starts_with("HTTP/1.1 301"), "{moved:.80}");
+        assert_eq!(to(&moved), "https://new.example/blog?a=b");
+        assert!(!moved.contains("Set-Cookie"), "and nobody is enrolled");
+
+        // At its own address nothing moves, and neither do the health check, a
+        // game's own requests, or the art.
+        assert!(at("New.Example:443", "/", "").starts_with("HTTP/1.1 200"));
+        assert!(at("old.example", "/health", "").starts_with("HTTP/1.1 200"));
+        assert_eq!(to(&at("old.example", "/api/state", "")), "");
+
+        // A guest goes by way of a code, which is not their token, and is the
+        // same guest on the other side.
+        let guest = server.people.arrive("").token;
+        let away = to(&at("old.example", "/blog?a=b", &guest));
+        let hop = away
+            .strip_prefix("https://new.example")
+            .expect("the new address");
+        assert!(hop.starts_with("/moved?code=") && !hop.contains(&guest));
+        let landed = at("new.example", hop, "");
+        assert_eq!(to(&landed), "https://new.example/blog?a=b");
+        assert!(landed.contains(&format!("Set-Cookie: carranta={guest};")));
+        // Once.
+        let again = at("new.example", hop, "");
+        assert_eq!(to(&again), "/");
+        assert!(!again.contains("Set-Cookie"), "a code is good once");
+
+        // Somebody with an account here stays who they are.
+        let here = server.people.sign_in("fake:here", "", false).token;
+        let away = to(&at("old.example", "/blog", &guest));
+        let hop = away.strip_prefix("https://new.example").expect("a hop");
+        let landed = at("new.example", hop, &here);
+        assert_eq!(to(&landed), "https://new.example/blog");
+        assert!(!landed.contains("Set-Cookie"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_origin_that_is_not_one_forwards_nobody() {
+        for bad in ["", "carranta.xyz", "https://", "https://a/b", "https://a@b"] {
+            assert_eq!(origin(bad), None, "{bad}");
+        }
+        assert_eq!(origin("https://A.b/").as_deref(), Some("https://a.b"));
     }
 
     #[test]
