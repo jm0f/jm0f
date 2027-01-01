@@ -116,6 +116,13 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
     // boundary between them is the page's whole methodology.
     const TABS: [(&str, &str, &str); 5] = [
         (
+            "tabStandings",
+            "Standings",
+            "Everyone the record can tell apart: an agent is its name and \
+             build wherever it sits, a person is themselves across every \
+             game including the ones played as a guest before signing up.",
+        ),
+        (
             "tabOverview",
             "Overview",
             "What each body of games amounts to, and when they were played. \
@@ -130,13 +137,6 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
             "Whether going first is worth anything. The draw shuffles who \
              sits where, so over enough games every seat holds every kind of \
              player and the rates are the seats' own.",
-        ),
-        (
-            "tabPlayers",
-            "Players",
-            "Everyone the record can tell apart: an agent is its name and \
-             build wherever it sits, a person is themselves across every \
-             game including the ones played as a guest before signing up.",
         ),
         (
             "tabTurns",
@@ -189,7 +189,7 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
                 b,
                 "<input class=\"tabPick\" type=\"radio\" name=\"tab\" \
                  id=\"{id}\" tabindex=\"-1\"{}>",
-                if id == "tabSeats" { " checked" } else { "" },
+                if id == "tabStandings" { " checked" } else { "" },
             );
         }
         b.push_str("<nav class=\"tabs\">");
@@ -223,10 +223,16 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
                 "Seats",
                 &sections.iter().map(seats_block).collect::<String>(),
             ),
-            ("Players", &players_pane(&sections, &names)),
+            ("Standings", &standings_pane(&sections, &names)),
             (
                 "Turns",
-                &sections.iter().map(turns_block).collect::<String>(),
+                // Today's rules only: the shape of a game under rules nobody
+                // plays any more is not worth a second chart.
+                &sections
+                    .iter()
+                    .filter(|s| !s.earlier)
+                    .map(turns_block)
+                    .collect::<String>(),
             ),
             ("Dice", &sections.iter().map(dice_block).collect::<String>()),
         ] {
@@ -321,7 +327,7 @@ fn seats_block(s: &Section) -> String {
 ///
 /// One switch for the whole pane, so every configuration reads the same way
 /// round. The stylesheet shows the view whose radio is picked.
-fn players_pane(sections: &[Section], names: &HashMap<u64, String>) -> String {
+fn standings_pane(sections: &[Section], names: &HashMap<u64, String>) -> String {
     let view = |table: fn(&Corpus, &HashMap<u64, String>) -> String| {
         sections
             .iter()
@@ -711,19 +717,19 @@ mod tests {
         let html = page(&history, &NoAliases, &nobody_who());
         assert!(html.contains("with people at the table"));
         assert!(html.contains("self-play"));
-        // One tab per analysis with Seats open, and inside every pane the
+        // One tab per analysis with Standings open, and inside every pane the
         // two bodies of one configuration stay apart, each under its own
         // full name: two blocks in the overview, never a pooled one.
         for id in [
             "tabOverview",
             "tabSeats",
-            "tabPlayers",
+            "tabStandings",
             "tabTurns",
             "tabDice",
         ] {
             assert!(html.contains(&format!("id=\"{id}\"")), "{id}");
         }
-        assert!(html.contains("id=\"tabSeats\" tabindex=\"-1\" checked"));
+        assert!(html.contains("id=\"tabStandings\" tabindex=\"-1\" checked"));
         // rfind, because the stylesheet names the panes before the body does.
         let overview = &html[html.rfind("paneOverview").expect("an overview pane")
             ..html.rfind("paneSeats").expect("a seats pane")];
@@ -751,7 +757,13 @@ mod tests {
         assert_eq!(link(&[2], "earlier rules"), 0);
         let both = link(&[2, 3], "rules");
         assert!(both > 0);
-        assert_eq!(link(&[2, 3], "earlier rules"), both);
+        // Everywhere the newer ones are, but for the chart over the turns.
+        assert_eq!(link(&[2, 3], "earlier rules"), both - 1);
+        let html = page(&[under(1, 2), under(2, 3)], &NoAliases, &nobody_who());
+        let turns = &html[html.rfind("paneTurns").expect("a turns pane")
+            ..html.rfind("paneDice").expect("a dice pane")];
+        assert!(turns.contains("the-rules\">rules</a>"));
+        assert!(!turns.contains("earlier rules"));
     }
 
     #[test]

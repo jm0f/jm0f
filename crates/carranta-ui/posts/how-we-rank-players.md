@@ -8,7 +8,7 @@ summary: Finished games change the ratings of everyone at the table. This is how
 - **Every place counts.** Coming second is better for your rating than coming fourth.
 - **Who you play matters.** Beating strong opponents earns more than beating weak ones.
 - **We show a cautious number.** It starts at 0 and usually climbs as you play, partly because we become surer of it.
-- **The Players table is ordered by skill alone.** After 10 games, playing more doesn’t raise your place by itself.
+- **The standings are ordered by skill alone.** After 10 games, playing more doesn’t raise your place by itself.
 - **People and bots share one ranking.**
 - **We checked the calculation** against OpenSkill, a public rating library. Over 28,800 games, every rating matched, apart from rounding.
 
@@ -55,9 +55,9 @@ Each bot version has its own rating, in the same ranking as everybody else. In a
 
 You can find the ratings in the **Ratings** tab of a game’s report. It shows each player’s rating and rank before and after that game.
 
-## Two ways to order the Players table
+## Two ways to order the standings
 
-The **Players** tab of the [statistics page](/corpus) lists players **by skill**. You can switch it to **by games played**, which shows who is most active, along with their average points and conversion.
+The [statistics page](/corpus) opens on the **Standings**, which list players **by skill**. You can switch them to **by games played**, which shows who is most active, along with their average points and conversion.
 
 Here is how the skill order works:
 
