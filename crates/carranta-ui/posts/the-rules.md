@@ -138,6 +138,6 @@ These are settings of the table, not rules of the game.
 - Any development card can be played before rolling. Before, only the Militia could. Our bots still hold the others until after the roll, because that’s how they learned to play.
 - The ports are shuffled for every board. Before, each was always in the same place.
 
-Older games keep the rules they were played by. Our statistics page shows them separately.
+Older games keep the rules they were played by. Our statistics page counts them together with the new ones.
 
 **Earlier.** Playing a Militia before rolling could skip the roll, and everybody’s production with it. We fixed that. The few games it affected can’t be replayed, so they aren’t in our statistics.

@@ -7,7 +7,8 @@
 //! - **Configuration heterogeneity.** `rules_version`, trade mode and setup
 //!   variant all change gameplay. Mixing them silently compares incomparable
 //!   games, so [`Corpus::accepts`] refuses a game that does not match the
-//!   configuration the corpus was opened with.
+//!   configuration the corpus was opened with. The one exception has to be
+//!   asked for by name: see [`Corpus::across_rules`].
 //! - **Bot games swamp human data.** Self-play corpora are orders of magnitude
 //!   larger. Nothing here pools them for you; build separate corpora.
 //!
@@ -193,6 +194,8 @@ impl PerTurn {
 #[derive(Clone, Debug)]
 pub struct Corpus {
     pub config: Config,
+    /// Whether games under other rules count too. See [`Corpus::across_rules`].
+    any_rules: bool,
     pub games: u32,
     /// Games that reached a winner.
     pub finished: u32,
@@ -219,6 +222,7 @@ impl Corpus {
     pub fn new(config: Config) -> Self {
         Corpus {
             config,
+            any_rules: false,
             games: 0,
             finished: 0,
             seat_wins: [0; MAX_PLAYERS],
@@ -234,9 +238,20 @@ impl Corpus {
         }
     }
 
+    /// Take games under every revision of the rules, still in one trade mode.
+    ///
+    /// For a caller that judges the revisions close enough to compare. Training
+    /// and balance work should keep a corpus for each.
+    pub fn across_rules(mut self) -> Self {
+        self.any_rules = true;
+        self
+    }
+
     /// Whether a game belongs in this corpus at all.
     pub fn accepts(&self, log: &Log) -> bool {
-        Config::of(log) == self.config
+        let config = Config::of(log);
+        config.trade_mode == self.config.trade_mode
+            && (self.any_rules || config.rules_version == self.config.rules_version)
     }
 
     /// Fold one game in. Returns false if it does not match the configuration.
@@ -712,6 +727,17 @@ mod tests {
         assert!(c.add(&full, 0));
         assert!(!c.add(&off, 0), "configurations were silently pooled");
         assert_eq!(c.games, 1);
+    }
+
+    #[test]
+    fn across_rules_pools_revisions_and_nothing_else() {
+        let now = self_play(1, TradeMode::Full);
+        let mut before = self_play(2, TradeMode::Full);
+        before.created.rules_version -= 1;
+        assert!(!Corpus::new(Config::of(&now)).accepts(&before));
+        let c = Corpus::new(Config::of(&now)).across_rules();
+        assert!(c.accepts(&now) && c.accepts(&before));
+        assert!(!c.accepts(&self_play(3, TradeMode::Disabled)));
     }
 
     #[test]

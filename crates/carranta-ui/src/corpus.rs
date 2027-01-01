@@ -5,9 +5,10 @@
 //! two questions. Three boundaries are drawn before anything here is averaged,
 //! and each one is a pitfall from that list made structural:
 //!
-//! - **Configuration** (pitfall 4). Trade mode and rules version change the
-//!   game, so every section is one configuration and nothing crosses it. The
-//!   corpus type refuses mixed games on its own; this page never asks it to.
+//! - **Trade mode** (pitfall 4). It changes the game, so every section is one
+//!   mode and nothing crosses it. Rules versions are counted together: the
+//!   changes between them are small, and splitting on them left each new
+//!   version's sections too thin to read.
 //! - **People against self-play** (pitfall 5). Bot corpora outnumber human
 //!   ones by orders of magnitude, so a pooled average is a bot average with
 //!   people as rounding error. Games with a person at the table are their own
@@ -39,14 +40,10 @@ use crate::store::Saved;
 /// new rules would otherwise empty the page of every game before it.
 const OLDEST_RULES: u16 = 2;
 
-/// One configuration's games, people and self-play kept apart.
+/// One trade mode's games, people and self-play kept apart.
 struct Section {
-    config: Config,
     /// Whether a person sat in any of these games.
     people: bool,
-    /// Whether the page also has games under newer rules, which these then
-    /// have to be told apart from.
-    earlier: bool,
     corpus: Corpus,
 }
 
@@ -79,15 +76,13 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         let people = has_human(&log);
         let section = match sections
             .iter_mut()
-            .find(|s| s.config == config && s.people == people)
+            .find(|s| s.corpus.accepts(&log) && s.people == people)
         {
             Some(s) => s,
             None => {
                 sections.push(Section {
-                    config,
                     people,
-                    earlier: false,
-                    corpus: Corpus::new(config),
+                    corpus: Corpus::new(config).across_rules(),
                 });
                 sections.last_mut().expect("just pushed")
             }
@@ -103,24 +98,14 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         }
     }
 
-    let newest = sections.iter().map(|s| s.config.rules_version).max();
-    for s in &mut sections {
-        s.earlier = Some(s.config.rules_version) < newest;
-    }
-
     // People first, because those sections are the small ones this page
-    // exists to keep out of the bots' shadow; then newest rules first, then
-    // the trade modes in their engine order.
-    sections.sort_by(|a, b| {
-        b.people
-            .cmp(&a.people)
-            .then(b.config.rules_version.cmp(&a.config.rules_version))
-            .then((a.config.trade_mode as u8).cmp(&(b.config.trade_mode as u8)))
-    });
+    // exists to keep out of the bots' shadow; then the trade modes in their
+    // engine order.
+    sections.sort_by_key(|s| (!s.people, s.corpus.config.trade_mode as u8));
 
     // The console: one tab per analysis, the pattern the account and history
     // pages already wear, so the page itself never scrolls; a long table
-    // scrolls inside its pane. Inside every pane the configurations stay
+    // scrolls inside its pane. Inside every pane the trade modes stay
     // apart: one block per section, headed by its full name, because the
     // boundary between them is the page's whole methodology.
     const TABS: [(&str, &str, &str); 5] = [
@@ -135,7 +120,7 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
             "tabOverview",
             "Overview",
             "What each body of games amounts to, and when they were played. \
-             Nothing on this page crosses a configuration or pools people \
+             Nothing on this page mixes trade modes or pools people \
              with self-play: a bot corpus is bigger by orders of magnitude, \
              and an average over both is a bot average wearing a different \
              name.",
@@ -248,7 +233,7 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
 
 /// When the games were played, all of them together: 26 weeks of days in the
 /// account graph's own dress. Volume is the one number that can cross every
-/// configuration without lying, because nothing is averaged.
+/// section without lying, because nothing is averaged.
 fn activity_all(history: &[Saved]) -> String {
     const WEEKS: usize = 26;
     let today = (std::time::SystemTime::now()
@@ -310,7 +295,7 @@ fn activity_all(history: &[Saved]) -> String {
     b
 }
 
-/// One configuration's name over one analysis body, or nothing when the body
+/// One section's name over one analysis body, or nothing when the body
 /// has nothing to show: an empty heading would claim a table that is not
 /// there.
 fn block(title: &str, body: String) -> String {
@@ -328,7 +313,7 @@ fn seats_block(s: &Section) -> String {
 ///
 /// Skill first, because an order reads as a ranking whether or not it is one.
 ///
-/// One switch for the whole pane, so every configuration reads the same way
+/// One switch for the whole pane, so every section reads the same way
 /// round. The stylesheet shows the view whose radio is picked.
 fn standings_pane(sections: &[Section], names: &HashMap<u64, String>) -> String {
     let view = |table: fn(&Corpus, &HashMap<u64, String>) -> String| {
@@ -362,15 +347,11 @@ fn dice_block(s: &Section) -> String {
     block(&section_title(s), audit(&s.corpus))
 }
 
-/// A configuration's full name, over its block in every pane, as HTML.
-///
-/// The rules are a link to the post that spells them out, since a version
-/// number tells a reader nothing.
+/// A section's full name, over its block in every pane.
 fn section_title(s: &Section) -> String {
     format!(
-        "{:?} market · <a style=\"color:var(--primary);text-underline-offset:.15em\" href=\"/blog/the-rules\">{}</a> · {}",
-        s.config.trade_mode,
-        if s.earlier { "earlier rules" } else { "rules" },
+        "{:?} market · {}",
+        s.corpus.config.trade_mode,
         if s.people {
             "with people at the table"
         } else {
@@ -721,7 +702,7 @@ mod tests {
         assert!(html.contains("with people at the table"));
         assert!(html.contains("self-play"));
         // One tab per analysis with Standings open, and inside every pane the
-        // two bodies of one configuration stay apart, each under its own
+        // two bodies of one trade mode stay apart, each under its own
         // full name: two blocks in the overview, never a pooled one.
         for id in [
             "tabOverview",
@@ -736,31 +717,37 @@ mod tests {
         // rfind, because the stylesheet names the panes before the body does.
         let overview = &html[html.rfind("paneOverview").expect("an overview pane")
             ..html.rfind("paneSeats").expect("a seats pane")];
-        assert_eq!(
-            overview
-                .matches("href=\"/blog/the-rules\">rules</a>")
-                .count(),
-            2
-        );
+        assert_eq!(overview.matches("<h3>Full market · ").count(), 2);
         assert!(overview.contains(">Activity</h3>"), "the all-games graph");
     }
 
     #[test]
-    fn rules_are_called_earlier_only_beside_newer_ones() {
-        let link = |rules: &[u16], name: &str| {
-            let history: Vec<Saved> = (1u64..)
-                .zip(rules)
-                .map(|(seed, &r)| under(seed, r))
-                .collect();
-            page(&history, &NoAliases, &nobody_who())
-                .matches(&format!("the-rules\">{name}</a>"))
-                .count()
+    fn games_under_different_rules_are_counted_together() {
+        let won = |rules| {
+            (1u64..)
+                .map(|seed| {
+                    let s = Session::resume(4, seed, TradeMode::Full, rules, &[])
+                        .expect("a fresh table");
+                    finish(s, with_person("Egon"))
+                })
+                .find(|g| g.winner.is_some())
+                .expect("a finished game")
         };
-        assert!(link(&[2], "rules") > 0);
-        assert_eq!(link(&[2], "earlier rules"), 0);
-        let both = link(&[2, 3], "rules");
-        assert!(both > 0);
-        assert_eq!(link(&[2, 3], "earlier rules"), both);
+        let html = page(&[won(2), won(3)], &NoAliases, &nobody_who());
+        // One block in each pane, and the standings hold two views of theirs.
+        assert_eq!(html.matches("<h3>Full market · ").count(), 6);
+        assert!(!html.contains("earlier rules"));
+        assert!(html.contains("2 games, 2 finished"), "the overview");
+        assert!(html.contains("<td>1</td><td>2</td>"), "the seats");
+        assert!(
+            html.contains("<td>Egon</td><td>·</td><td>2</td>"),
+            "by skill"
+        );
+        assert!(
+            html.contains("<td>Egon</td><td>2</td><td>2</td>"),
+            "by games"
+        );
+        assert!(html.contains("<p class=\"blurb\">2 games · "), "the dice");
     }
 
     #[test]
@@ -773,10 +760,7 @@ mod tests {
         let (from, to) = ("<div class=\"pane paneSeats\">", "</main>");
         let rest = |h: &str| h[h.find(from).expect("seats")..h.find(to).expect("end")].to_string();
         assert_eq!(rest(&all), rest(&without));
-        assert!(
-            all.contains("earlier rules"),
-            "the second rules still count"
-        );
+        assert!(all.contains("2 games, "), "the second rules still count");
     }
 
     #[test]
@@ -818,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn configurations_never_share_a_section() {
+    fn trade_modes_never_share_a_section() {
         let history = vec![
             played(4, TradeMode::Full, bots()),
             played(5, TradeMode::Disabled, bots()),
