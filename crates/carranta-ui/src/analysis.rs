@@ -2119,9 +2119,11 @@ fn ways(n: u8) -> u32 {
     6u32.saturating_sub((i32::from(n) - 7).unsigned_abs())
 }
 
-/// How many turns a saved game ran: every one that was ended, and the one
-/// that won it, which never is. The setup placements are not turns. The same
-/// count as `turns_of` without replaying the game, for a list of many.
+/// How many turns a saved game has run to: every one that was ended, and the
+/// one it is on, which for a finished game is the one that won it. That is the
+/// number its board says. The setup placements are not turns, and a game still
+/// in them has had none. The same count as `turns_of` without replaying the
+/// game, for a list of many.
 pub fn turns_played(saved: &Saved) -> usize {
     use carranta_core::action::Action;
     let ended = saved
@@ -2129,7 +2131,15 @@ pub fn turns_played(saved: &Saved) -> usize {
         .iter()
         .filter(|s| matches!(s, Step::Move(Action::EndTurn)))
         .count();
-    ended + usize::from(saved.winner.is_some())
+    // Everybody places two settlements and two roads, one move each, and the
+    // first turn begins with the last of them.
+    let placed = saved
+        .moves
+        .iter()
+        .filter(|s| matches!(s, Step::Move(_)))
+        .take(4 * saved.seats as usize)
+        .count();
+    ended + usize::from(placed == 4 * saved.seats as usize)
 }
 
 /// One turn of the game.
@@ -2153,7 +2163,9 @@ pub struct Turn {
 /// Cut a game into its turns.
 ///
 /// A turn is what falls between two `EndTurn`s, or between the last of them and
-/// the win, which ends the game rather than the turn. The setup placements are
+/// the win, which ends the game rather than the turn. In a game still going the
+/// last of them is the turn it is on, however little has happened in it. The
+/// setup placements are
 /// not one: they are dealt before anybody has a turn to take, so counting them
 /// would hand the first seat a turn several times the size of any other.
 ///
@@ -2218,9 +2230,10 @@ fn turns_of(saved: &Saved) -> Vec<Turn> {
             }
         }
     }
-    // The winning turn has no end of its own. Left out, its time went missing
-    // and the count came out one short of the turn the board stopped on.
-    if playing && saved.winner.is_some() {
+    // The winning turn has no end of its own, and nor has the one a game still
+    // going is on. Left out, its time went missing and the count came out one
+    // short of the turn the board says.
+    if playing {
         out.push(Turn {
             seat: state.to_act as usize,
             actions,
@@ -3272,14 +3285,31 @@ mod tests {
     }
 
     #[test]
+    fn a_game_still_going_counts_the_turn_it_is_on() {
+        // The board, the list and the report are three pages about one game,
+        // and a game stopped anywhere at all has one number for where it is.
+        let whole = played(2);
+        for cut in 0..whole.moves.len() {
+            let mut g = whole.clone();
+            g.moves.truncate(cut);
+            g.times.truncate(cut);
+            g.winner = None;
+            let board =
+                crate::game::Session::resume(g.seats, g.seed, g.mode, g.rules, &g.moves).unwrap();
+            let on = board.turn_of_play() as usize;
+            assert_eq!(turns_played(&g), on, "the list, {cut} steps in");
+            assert_eq!(turns_of(&g).len(), on, "the report, {cut} steps in");
+        }
+    }
+
+    #[test]
     fn the_turns_are_the_game_after_the_setup() {
         for seed in 0..6u64 {
             let g = played(seed);
             let s = study(&g, std::slice::from_ref(&g)).expect("it studies");
             let seats = s.report.players as usize;
             // One turn per `EndTurn`, and the one that won it.
-            let won = u32::from(g.winner.is_some());
-            assert_eq!(s.turns.len() as u32, s.report.turns + won, "seed {seed}");
+            assert_eq!(s.turns.len() as u32, s.report.turns + 1, "seed {seed}");
             assert_eq!(s.turns.len(), turns_played(&g), "seed {seed}");
             // And the number the board stops on is the same one.
             let board =

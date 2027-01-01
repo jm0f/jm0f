@@ -875,12 +875,13 @@ mod tests {
             dealt: 0,
             winner,
             setup: Setup::default(),
-            moves: vec![
-                Step::Move(Action::Roll),
-                Step::Move(Action::EndTurn),
-                Step::Move(Action::Roll),
-                Step::Move(Action::EndTurn),
-            ],
+            // Everybody's two settlements and two roads, then two turns.
+            moves: [Action::PlaceSettlement(0), Action::PlaceRoad(0)]
+                .repeat(8)
+                .into_iter()
+                .chain([Action::Roll, Action::EndTurn].repeat(2))
+                .map(Step::Move)
+                .collect(),
             times: Vec::new(),
         }
     }

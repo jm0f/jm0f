@@ -926,7 +926,7 @@ fn turn_bar(study: &Study, who: &[String], place: &[Option<usize>], seats: usize
     ));
     let turns = &study.turns;
     if turns.is_empty() {
-        b.push_str("<p class=\"note\">Nobody finished a turn in this game.</p></section>");
+        b.push_str("<p class=\"note\">This game has not got past the setup.</p></section>");
         return b;
     }
 
@@ -3695,7 +3695,7 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
         ),
         (
             "turns",
-            "Turns played, across every seat and the winning one included.",
+            "Turns played, across every seat, up to and including the one that won it or the one it is on.",
         ),
         (
             "actions",
