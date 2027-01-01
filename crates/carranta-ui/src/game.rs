@@ -376,6 +376,14 @@ pub struct Session {
     /// How long each finished turn took, indexed by turn number less one. The
     /// clock already knows; recording it lets the log say so afterwards.
     turn_ms: Vec<u32>,
+    /// How many steps had been recorded when each of those turns finished, so
+    /// a game read back off disk can say how long its turns really took rather
+    /// than how long they took to replay.
+    turn_steps: Vec<usize>,
+    /// The agents a game's file says played it, in seat order, for a finished
+    /// game that is only being read. Empty at a live table, where the bots in
+    /// the seats answer for themselves.
+    recorded_agents: Vec<String>,
     /// The phase at the last handover, for the two boundaries that a change of
     /// decider does not catch. Both are cases where the turn changes hands and
     /// comes back to the same person: the last player to place in the deal
@@ -564,6 +572,8 @@ impl Session {
             public: false,
             turns: 1,
             turn_ms: Vec::new(),
+            turn_steps: Vec::new(),
+            recorded_agents: Vec::new(),
             was_preroll: false,
             preroll_owner: u8::MAX,
             // The game opens on a placement, which is turn one rather than a
@@ -808,6 +818,11 @@ impl Session {
     /// Which software plays one seat, as `name@version`: the identity a game
     /// file writes into that chair, and the player a rating is about.
     pub fn agent_of(&self, seat: u8) -> String {
+        if let Some(agent) = self.recorded_agents.get(seat as usize)
+            && !agent.is_empty()
+        {
+            return agent.clone();
+        }
         match self.bots.get(seat as usize) {
             Some(Brain::Trained(_, generation)) => {
                 format!("{}@{generation}", carranta_bot::TRAINED)
@@ -818,6 +833,13 @@ impl Session {
             Some(Brain::Model(m)) => m.agent().to_string(),
             _ => format!("{}@{}", carranta_bot::HOUSE, carranta_bot::HOUSE_VERSION),
         }
+    }
+
+    /// Say who played each seat of a game that is being read rather than
+    /// played, so nobody has to be loaded to be named.
+    pub fn with_recorded_agents(mut self, agents: Vec<String>) -> Self {
+        self.recorded_agents = agents;
+        self
     }
 
     /// Every champion generation seated here, lowest first, for saying who is
@@ -1207,6 +1229,7 @@ impl Session {
             if ending >= 1 {
                 while self.turn_ms.len() < ending {
                     self.turn_ms.push(0);
+                    self.turn_steps.push(self.moves.len());
                 }
                 self.turn_ms[ending - 1] = took;
             }
@@ -1592,7 +1615,23 @@ impl Session {
         rules: u16,
         moves: &[Step],
     ) -> Option<Session> {
-        let mut s = Session::new(seats, seed, mode);
+        Session::resume_for(seats, seed, mode, rules, moves, &[HUMAN])
+    }
+
+    /// The same, with the account addressed to the people in these seats.
+    ///
+    /// Some lines are worded for whoever they are about ("You win"), and the
+    /// wording is settled as the game is narrated, so who is reading has to be
+    /// known before the replay rather than after it.
+    pub fn resume_for(
+        seats: u8,
+        seed: u64,
+        mode: TradeMode,
+        rules: u16,
+        moves: &[Step],
+        readers: &[u8],
+    ) -> Option<Session> {
+        let mut s = Session::new(seats, seed, mode).with_people(readers);
         s.state = Session::opening(seats, seed, mode, rules);
         for step in moves {
             let ok = match *step {
@@ -1622,13 +1661,24 @@ impl Session {
     /// time is a missing one, and the file format has always allowed the second.
     pub fn with_record(mut self, times: Vec<u32>) -> Self {
         if times.len() != self.moves.len() {
+            // Nor does how long the replay took stand in for it.
+            self.turn_ms.clear();
+            self.turn_steps.clear();
             return self;
         }
         if let Some(&last) = times.last()
-            && let Some(origin) = std::time::Instant::now()
+            && let Some(origin) = self
+                .measured_at()
                 .checked_sub(std::time::Duration::from_millis(u64::from(last)))
         {
             self.started = origin;
+        }
+        // And each turn's length with them, from the step that ended it.
+        let mut began = 0;
+        for (took, &steps) in self.turn_ms.iter_mut().zip(&self.turn_steps) {
+            let ended = steps.checked_sub(1).map_or(0, |i| times[i]);
+            *took = ended.saturating_sub(began);
+            began = ended;
         }
         self.times = times;
         self

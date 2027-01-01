@@ -2742,11 +2742,14 @@ const BOT_NAMES = ['Ada', 'Bram', 'Ines', 'Odd'];
 // of them did something. A chair a person took still says which bot it had, so
 // theirs is not counted.
 function botName(v, s) {
-  const people = (v && v.people) || [];
-  const theirs = ((v && v.seats) || [])
-    .filter(x => /^llm-jev/.test(x.bot || '') && !people.includes(x.seat)).map(x => x.seat).sort((a, b) => a - b);
+  const persons = (v && v.persons) || [];
+  const bots = ((v && v.seats) || [])
+    .filter(x => !persons.includes(x.seat)).sort((a, b) => a.seat - b.seat);
+  const theirs = bots.filter(x => /^llm-jev/.test(x.bot || '')).map(x => x.seat);
   const at = theirs.indexOf(s);
-  if (at < 0) return BOT_NAMES[s];
+  // In the order the bots sit, as the analytics name them, and not by seat
+  // number: two pages about one game have to call the same bot the same thing.
+  if (at < 0) return BOT_NAMES[Math.max(0, bots.findIndex(x => x.seat === s))];
   return theirs.length > 1 ? `Jev ${at + 1}` : 'Jev';
 }
 // Whose seat this is, in a word. Yours is you; a seat with somebody else in it
@@ -2760,7 +2763,7 @@ const seatName = (v, s) => {
   if (said) return said;
   // A person who gave no name is known by their seat, which is only settled once
   // the turn order is drawn: that is why the fallback is here and not stored.
-  if ((v.people || []).includes(s)) return `Player ${s + 1}`;
+  if ((v.persons || []).includes(s)) return `Player ${s + 1}`;
   // And a seat with nobody in it is the house bot's, named from this page's own
   // list, because a name invented on the server would be a second opinion.
   return botName(v, s);
@@ -4042,7 +4045,7 @@ function renderTalk(v) {
       const why = document.createElement('p');
       why.className = 'talkEmpty';
       why.textContent = v.chat
-        ? 'Nothing said yet.'
+        ? (v.winner === null ? 'Nothing said yet.' : 'Table talk is not kept with a finished game.')
         : 'This table was dealt without chat.';
       list.appendChild(why);
     }
