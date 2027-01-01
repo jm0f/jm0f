@@ -29,8 +29,8 @@ The planner tries its most promising moves, then the most promising moves after 
 <text x="72" y="42" font-size="13" font-weight="400" text-anchor="middle" fill="#6B5B4C">First move</text>
 <text x="190" y="42" font-size="13" font-weight="400" text-anchor="middle" fill="#6B5B4C">Second</text>
 <text x="308" y="42" font-size="13" font-weight="400" text-anchor="middle" fill="#6B5B4C">Third</text>
-<path d="M6 24V161M6 83H20M6 161H20" fill="none" stroke="#B9A98F" stroke-width="2"/>
-<path d="M6 161V239H20" fill="none" stroke="#E8542F" stroke-width="3"/>
+<path d="M6 83H20M6 161H20" fill="none" stroke="#B9A98F" stroke-width="2"/>
+<path d="M6 24V239H20" fill="none" stroke="#E8542F" stroke-width="3"/>
 <rect x="20" y="52" width="104" height="62" rx="7" fill="#FBF7EF" stroke="#B9A98F" stroke-width="1.5"/>
 <text x="72" y="70" font-size="13" font-weight="400" text-anchor="middle" fill="#33261B">Buy a</text>
 <text x="72" y="85" font-size="13" font-weight="400" text-anchor="middle" fill="#33261B">card</text>
