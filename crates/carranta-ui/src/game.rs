@@ -16,6 +16,7 @@ use carranta_core::state::{
     MAX_OFFERS, MAX_PLAYERS, OFFERS_PER_TURN, Offer, OfferShapes, Phase, State, TradeMode,
 };
 use carranta_llm::live::RemoteSeat;
+use carranta_llm::racer::Racer;
 use carranta_record::fog::{Fog, Viewer, fog};
 
 /// The seat the person who dealt the table plays.
@@ -444,6 +445,10 @@ enum Brain {
     /// search, because the table deserves the strongest reading of it and a
     /// decision still costs under a millisecond.
     Trained(DeepNetPolicy, u32),
+    /// The same champion opening by the race to ten points. Working an opening
+    /// out takes long enough to be felt, so like a model it is asked whether it
+    /// is ready first.
+    Racer(Box<Racer>, u32),
     /// A hosted model (§9.4). The one player here that cannot answer at once,
     /// so it is asked whether it is ready before it is asked for anything:
     /// this code runs under the lock over every table, and waiting here for a
@@ -456,6 +461,7 @@ impl Brain {
         match self {
             Brain::House(h) => h.choose(state, legal),
             Brain::Trained(n, _) => n.choose(state, legal),
+            Brain::Racer(r, _) => r.choose(state, legal),
             Brain::Model(m) => m.choose(state, legal),
         }
     }
@@ -464,6 +470,7 @@ impl Brain {
         match self {
             Brain::House(h) => h.accepts(state, seat, offer),
             Brain::Trained(n, _) => n.accepts(state, seat, offer),
+            Brain::Racer(r, _) => r.accepts(state, seat, offer),
             Brain::Model(m) => m.accepts(state, seat, offer),
         }
     }
@@ -472,6 +479,7 @@ impl Brain {
     fn ready_move(&mut self, state: &State, legal: &[Action]) -> bool {
         match self {
             Brain::Model(m) => m.ready_move(state, legal),
+            Brain::Racer(r, _) => r.ready_move(state, legal),
             _ => true,
         }
     }
@@ -706,6 +714,16 @@ impl Session {
         self.open_the_market();
     }
 
+    /// The same for a champion that opens by the race to ten points.
+    pub fn seat_racer(&mut self, seat: u8, net: &Net, generation: u32) {
+        let Some(slot) = self.bots.get_mut(seat as usize) else {
+            return;
+        };
+        let racer = Racer::new(net.clone(), seat_seed(self.seed, seat));
+        *slot = Brain::Racer(Box::new(racer), generation);
+        self.open_the_market();
+    }
+
     /// The market the measured players were measured in.
     fn open_the_market(&mut self) {
         self.state.offer_shapes = OfferShapes::Mixed {
@@ -794,6 +812,9 @@ impl Session {
             Some(Brain::Trained(_, generation)) => {
                 format!("{}@{generation}", carranta_bot::TRAINED)
             }
+            Some(Brain::Racer(_, generation)) => {
+                format!("{}@{generation}", carranta_bot::RACER)
+            }
             Some(Brain::Model(m)) => m.agent().to_string(),
             _ => format!("{}@{}", carranta_bot::HOUSE, carranta_bot::HOUSE_VERSION),
         }
@@ -806,7 +827,7 @@ impl Session {
             .bots
             .iter()
             .filter_map(|b| match b {
-                Brain::Trained(_, generation) => Some(*generation),
+                Brain::Trained(_, generation) | Brain::Racer(_, generation) => Some(*generation),
                 Brain::House(_) | Brain::Model(_) => None,
             })
             .collect();
@@ -2864,6 +2885,35 @@ mod tests {
             let moves = s.moves().to_vec();
             assert!(Session::replay(4, 21, TradeMode::Full, &moves).is_some());
         }
+    }
+
+    #[test]
+    fn a_table_opens_by_the_race_without_a_tick_ever_waiting_for_it() {
+        let mut s = Session::new(4, 21, TradeMode::Full).with_people(&[]);
+        for seat in 0..4 {
+            s.seat_racer(seat, &tiny_champion(), 7);
+            assert_eq!(s.agent_of(seat), "racer@7");
+        }
+        assert_eq!(s.champions(), vec![7]);
+        let began = std::time::Instant::now();
+        let mut waited = 0;
+        while matches!(
+            s.state.phase,
+            Phase::SetupSettlement { .. } | Phase::SetupRoad { .. }
+        ) {
+            assert!(began.elapsed().as_secs() < 120, "the game stopped moving");
+            s.tick();
+            waited += usize::from(s.model_thinking);
+            if matches!(
+                s.state.phase,
+                Phase::SetupSettlement { .. } | Phase::SetupRoad { .. }
+            ) {
+                assert!(s.bot_thinking(), "the page is told to keep asking");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(waited >= 16, "every placement was waited for elsewhere");
+        assert!(!s.log().iter().any(|l| l.text.contains("decided")));
     }
 
     #[test]

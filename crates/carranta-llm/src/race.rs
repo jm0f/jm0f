@@ -419,6 +419,21 @@ pub(crate) fn after(s: &State, a: Action) -> State {
     next
 }
 
+/// The setup move after which `me` is likely furthest ahead in the race, the
+/// first of equals: what the question calls the best, without a model.
+pub fn race_opening(s: &State, me: usize, legal: &[Action]) -> Action {
+    let s = crate::veil::veil(s, me);
+    legal
+        .iter()
+        .map(|&a| {
+            let f = forecast(&s, me, a);
+            (f.theirs - f.mine, a)
+        })
+        .reduce(|x, y| if y.0 > x.0 { y } else { x })
+        .expect("a legal move")
+        .1
+}
+
 /// Told as a comparison first, since that is what the model would otherwise have
 /// to do by eye, and it does follow one.
 pub(crate) fn tell(s: &State, me: usize, actions: &[Action], q: &mut Question) {
@@ -560,6 +575,26 @@ mod tests {
                 });
             }
         });
+    }
+
+    #[test]
+    fn the_race_opening_is_what_the_question_calls_the_best() {
+        let mut s = Market::Live.open(6);
+        let mut legal = Vec::new();
+        let mut house = Heuristic::new(6);
+        while setting_up(&s) {
+            s.legal_into(&mut legal);
+            let few: Vec<Action> = legal.iter().copied().take(4).collect();
+            let me = s.decider() as usize;
+            let picked = race_opening(&s, me, &few);
+            let at = few.iter().position(|&a| a == picked).unwrap();
+            if let Decision::Ask(m) = menu::decide(&veil(&s, me), me, &few) {
+                let said = &m.ask.questions[0].options[at]["race_to_10_points"]["compared"];
+                assert!(said.as_str().unwrap().starts_with("the best of"), "{said}");
+            }
+            let a = house.choose(&s, &legal);
+            s.apply(a).unwrap();
+        }
     }
 
     #[test]

@@ -174,6 +174,7 @@ fn main() {
                 generation,
                 net,
                 run,
+                race: false,
             });
         }
         server = server.with_champions(champions);
@@ -184,19 +185,19 @@ fn main() {
         // same claim. A named generation that is not loaded stops the server,
         // for the same reason an unreadable champion file does.
         if let Some(dir) = &bots {
-            if let Some(generation) = flagship_declared(&dir.join("FLAGSHIP")) {
-                let (s, known) = server.with_flagship(generation);
+            if let Some(agent) = flagship_declared(&dir.join("FLAGSHIP")) {
+                let (s, known) = server.with_flagship(&agent);
                 server = s;
                 if !known {
                     eprintln!(
-                        "{} names trained@{generation} as the strongest champion, which is not \
+                        "{} names {agent} as the strongest champion, which is not \
                          loaded: a table dealt without a choice would quietly get the house bot \
                          instead",
                         dir.join("FLAGSHIP").display()
                     );
                     std::process::exit(1);
                 }
-                println!("  empty chairs play trained@{generation}");
+                println!("  empty chairs play {agent}");
             }
         }
         let named: Vec<String> = server.roster().into_iter().map(|(id, _)| id).collect();
@@ -229,19 +230,26 @@ fn main() {
     server.serve(listener);
 }
 
-/// The generation a `FLAGSHIP` file names, if the file is there and says one.
+/// The player a `FLAGSHIP` file names, if the file is there and says one: a
+/// generation, or `racer@` and a generation for that network opening by the race.
 ///
 /// Blank lines and `#` comments are skipped, so the file can carry the
 /// measurement that earned the place beside the number that took it. No file
 /// is not an error: a catalogue nobody has ranked yet is the state every build
 /// was in before the first champion was measured past the house bot.
-fn flagship_declared(path: &std::path::Path) -> Option<u32> {
+fn flagship_declared(path: &std::path::Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     text.lines()
         .map(str::trim)
         .find(|l| !l.is_empty() && !l.starts_with('#'))
         .and_then(|l| l.split_whitespace().next())
-        .and_then(|w| w.trim_start_matches("trained@").parse().ok())
+        .and_then(|w| {
+            let (name, number) = w.split_once('@').unwrap_or((carranta_bot::TRAINED, w));
+            let generation: u32 = number.parse().ok()?;
+            [carranta_bot::TRAINED, carranta_bot::RACER]
+                .contains(&name)
+                .then(|| format!("{name}@{generation}"))
+        })
 }
 
 #[cfg(test)]
@@ -249,7 +257,7 @@ mod tests {
     use super::flagship_declared;
 
     /// Write one throwaway file and read it back through the parser.
-    fn declared(body: &str) -> Option<u32> {
+    fn declared(body: &str) -> Option<String> {
         let path = std::env::temp_dir().join(format!(
             "carranta-flagship-{}-{}",
             std::process::id(),
@@ -265,15 +273,18 @@ mod tests {
     fn a_declaration_is_a_generation_under_whatever_earned_it() {
         // The file is worth reading as well as parsing: the measurement that
         // won the chair belongs beside the number that took it.
-        assert_eq!(declared("1369\n"), Some(1369));
+        let plain = Some("trained@1369".to_string());
+        assert_eq!(declared("1369\n"), plain);
+        assert_eq!(declared("racer@1369\n"), Some("racer@1369".to_string()));
+        assert_eq!(declared("other@1369\n"), None);
         assert_eq!(
             declared("# vs 1526: -0.159, 55.5%\n\n1369\n"),
-            Some(1369),
+            plain,
             "comments and blank lines carry the reasoning, not the answer"
         );
         assert_eq!(
             declared("trained@1369\n"),
-            Some(1369),
+            plain,
             "the agent spelling is the same claim"
         );
         // Nothing to say is not the same as saying something wrong: no file

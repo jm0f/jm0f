@@ -11,6 +11,8 @@
 //!   usable answer comes back.
 //! - [`arena`] plays the games and reports them.
 //!
+//! - [`racer`] is a trained bot that opens by the estimate the questions are
+//!   built on, with no model in it.
 //! - [`live`] is the seat the server uses instead of [`policy`]: the server
 //!   moves its bots while holding one lock over every table, so there a
 //!   question goes out on a thread of its own and nothing waits for it.
@@ -22,5 +24,8 @@ pub mod live;
 pub mod menu;
 pub mod policy;
 mod race;
+pub mod racer;
 mod reach;
 pub mod veil;
+
+pub use race::race_opening;

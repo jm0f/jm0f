@@ -918,8 +918,8 @@ pub struct Server {
     /// and is what a chair plays when no champion has been declared the
     /// strongest, which is the one player every rating is measured against.
     champions: Vec<Champion>,
-    /// The generation of the champion an empty chair plays when nobody has
-    /// said otherwise: the strongest network this server holds.
+    /// The champion an empty chair plays when nobody has said otherwise, as a
+    /// game file names it: the strongest player this server holds.
     ///
     /// Declared, never inferred. Strength here is cyclic, so the generation
     /// number is not a ranking: an exploiter can beat the reigning champion
@@ -928,7 +928,7 @@ pub struct Server {
     /// weaker player. Which one is strongest is the answer to a measurement,
     /// and a measurement is something a person did, so it is written down
     /// rather than guessed at from the catalogue.
-    flagship: Option<u32>,
+    flagship: Option<String>,
     /// A hosted model, for the people allowed to seat it (`jev.rs`). `None` is
     /// a server without one, which is the ordinary state.
     model: Option<crate::jev::Model>,
@@ -944,12 +944,28 @@ pub struct Champion {
     /// The run the file says it came from, for the label a person reads;
     /// nothing keys on it, since the generation is the identity (E-8).
     pub run: Option<String>,
+    /// Whether its setup moves are chosen by the race to ten points instead of
+    /// by the network, which makes it another player: `racer@N`.
+    pub race: bool,
 }
 
 impl Champion {
     /// What a game file calls it, and what a lobby sends back to ask for it.
     pub fn agent(&self) -> String {
-        format!("{}@{}", carranta_bot::TRAINED, self.generation)
+        let name = if self.race {
+            carranta_bot::RACER
+        } else {
+            carranta_bot::TRAINED
+        };
+        format!("{name}@{}", self.generation)
+    }
+
+    fn sit(&self, session: &mut Session, seat: u8) {
+        if self.race {
+            session.seat_racer(seat, &self.net, self.generation);
+        } else {
+            session.seat_trained(seat, &self.net, self.generation);
+        }
     }
 }
 
@@ -961,7 +977,7 @@ impl Champion {
 /// names its run, so two runs' shared generation numbers stop reading as one
 /// lineage.
 fn label_of(c: &Champion) -> String {
-    match &c.run {
+    let name = match &c.run {
         Some(run) => {
             let pretty = match run.strip_prefix("neat-") {
                 Some(n) => format!("Neat {n}"),
@@ -970,6 +986,11 @@ fn label_of(c: &Champion) -> String {
             format!("{pretty} · v{}", c.generation)
         }
         None => format!("Trained v{}", c.generation),
+    };
+    if c.race {
+        format!("{name} · race opening")
+    } else {
+        name
     }
 }
 
@@ -1039,10 +1060,18 @@ impl Server {
     }
 
     /// A chair for the model, with the player an empty chair would get standing
-    /// in for it: the strongest champion, whichever is declared so.
+    /// in for it: the strongest champion, whichever is declared so. As the
+    /// network alone, which answers at once: a stand-in is asked for when a
+    /// table has waited long enough already.
     fn model_chair(&self, m: &crate::jev::Model, seed: u64) -> carranta_llm::live::RemoteSeat {
         match self.flagship() {
-            Some(c) => m.seat(seed, Some((&c.net, &label_of(c)))),
+            Some(c) => {
+                let network = Champion {
+                    race: false,
+                    ..c.clone()
+                };
+                m.seat(seed, Some((&network.net, &label_of(&network))))
+            }
             None => m.seat(seed, None),
         }
     }
@@ -1069,16 +1098,19 @@ impl Server {
     pub fn with_champions(mut self, champions: Vec<Champion>) -> Self {
         self.champions = Vec::new();
         for c in champions {
-            if self.champions.iter().any(|k| k.generation == c.generation) {
+            if self.champions.iter().any(|k| k.agent() == c.agent()) {
                 continue;
             }
             self.champions.push(c);
         }
-        self.champions.sort_by_key(|c| c.generation);
+        self.champions.sort_by_key(|c| (c.generation, c.race));
         self
     }
 
     /// Name the champion an empty chair plays when the link says nothing.
+    ///
+    /// `agent` is `trained@N`, or `racer@N` for the same network opening by the
+    /// race, which needs no file of its own and is added to what can be seated.
     ///
     /// Answers whether the generation is one this server actually holds, so a
     /// caller can refuse to start rather than run on with a default that
@@ -1086,16 +1118,27 @@ impl Server {
     /// strongest player and quietly not doing so is the kind of wrong nobody
     /// notices until the games are already recorded.
     #[must_use]
-    pub fn with_flagship(mut self, generation: u32) -> (Self, bool) {
-        let known = self.champions.iter().any(|c| c.generation == generation);
-        self.flagship = known.then_some(generation);
+    pub fn with_flagship(mut self, agent: &str) -> (Self, bool) {
+        let racer = self.champions.iter().find_map(|c| {
+            let r = Champion {
+                race: true,
+                ..c.clone()
+            };
+            (r.agent() == agent).then_some(r)
+        });
+        if let Some(r) = racer {
+            let mut all = std::mem::take(&mut self.champions);
+            all.push(r);
+            self = self.with_champions(all);
+        }
+        let known = self.champion(agent).is_some();
+        self.flagship = known.then(|| agent.to_string());
         (self, known)
     }
 
     /// The champion an empty chair plays by default, when one is declared.
     fn flagship(&self) -> Option<&Champion> {
-        let g = self.flagship?;
-        self.champions.iter().find(|c| c.generation == g)
+        self.champion(self.flagship.as_deref()?)
     }
 
     /// Everything that can sit in a chair: the declared strongest champion
@@ -1109,7 +1152,7 @@ impl Server {
         }
         out.push((house_agent(), "House bot".to_string()));
         for c in &self.champions {
-            if Some(c.generation) == self.flagship {
+            if Some(c.agent()) == self.flagship {
                 continue;
             }
             out.push((c.agent(), label_of(c)));
@@ -1156,7 +1199,7 @@ impl Server {
                 self.champion(&decode(&asked))
             };
             match choice {
-                Some(c) => session.seat_trained(seat, &c.net, c.generation),
+                Some(c) => c.sit(session, seat),
                 None => session.seat_house(seat),
             }
         }
@@ -1500,6 +1543,7 @@ impl Server {
             let field: Vec<_> = self
                 .champions
                 .iter()
+                .filter(|c| !c.race)
                 .map(|c| (c.net.clone(), c.generation))
                 .collect();
             session = session.with_trained(&field);
@@ -1607,12 +1651,8 @@ impl Server {
                 session.seat_model(seat as u8, self.model_chair(m, seed));
                 continue;
             }
-            let (name, generation) = chair.agent_id();
-            if name != carranta_bot::TRAINED {
-                continue;
-            }
-            if let Some(c) = self.champions.iter().find(|c| c.generation == generation) {
-                session.seat_trained(seat as u8, &c.net, c.generation);
+            if let Some(c) = self.champion(&chair.agent) {
+                c.sit(&mut session, seat as u8);
             }
         }
         let session = session;
@@ -2035,7 +2075,7 @@ impl Server {
             return Ok(());
         }
         match champion {
-            Some(c) => table.session.seat_trained(seat, &c.net, c.generation),
+            Some(c) => c.sit(&mut table.session, seat),
             None => table.session.seat_house(seat),
         }
         table.moved();
@@ -3755,6 +3795,7 @@ mod tests {
             generation: 9,
             net: net.clone(),
             run: None,
+            race: false,
         }]);
         // Offered, not seated: a table that does not ask gets the house bot,
         // which is the default worth having and the one every rating is
@@ -3802,6 +3843,7 @@ mod tests {
             generation: 9,
             net,
             run: None,
+            race: false,
         }]);
         assert!(again.seat(&id), "the game comes back onto a table");
         {
@@ -3860,10 +3902,11 @@ mod tests {
                     generation: 7,
                     net: net.clone(),
                     run: None,
+                    race: false,
                 }])
                 .with_model(Some(model));
             if flagship {
-                server = server.with_flagship(7).0;
+                server = server.with_flagship("trained@7").0;
             }
             let id = server.deal(&format!("bot1={jev}&pace=instant"), host);
             let mut tables = server.tables.lock().unwrap();
@@ -3964,6 +4007,7 @@ mod tests {
             generation: 7,
             net,
             run: None,
+            race: false,
         }]);
         let host = "keytest0000000000";
         let id = server.deal("", host);
@@ -4034,6 +4078,7 @@ mod tests {
                 generation: 7,
                 net: net.clone(),
                 run: None,
+                race: false,
             }]);
             let id = server.deal("bot1=trained@7", host);
             {
@@ -4122,11 +4167,13 @@ mod tests {
                 generation: 12,
                 net: net(5),
                 run: None,
+                race: false,
             },
             Champion {
                 generation: 40,
                 net: net(9),
                 run: Some("neat-9".to_string()),
+                race: false,
             },
         ];
 
@@ -4145,7 +4192,7 @@ mod tests {
         // the case a catalogue ordering would get wrong.
         let (server, known) = Server::new(4, 3, TradeMode::Full, &dir)
             .with_champions(pair)
-            .with_flagship(12);
+            .with_flagship("trained@12");
         assert!(known, "12 is loaded");
         let id = server.deal("", "keytest0000000000");
         for seat in 1..4 {
@@ -4176,13 +4223,67 @@ mod tests {
     }
 
     #[test]
+    fn a_champion_that_opens_by_the_race_is_a_player_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("carranta-racer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let out = carranta_bot::net::Net::output_id(carranta_bot::features::FEATURES);
+        let links: Vec<(u32, u32, f64)> = (0..=carranta_bot::features::FEATURES as u32)
+            .map(|i| (i, out, ((i % 5) as f64 - 2.0) / 10.0))
+            .collect();
+        let net = carranta_bot::net::Net::assemble(carranta_bot::features::FEATURES, &links)
+            .expect("acyclic");
+        let server = || {
+            Server::new(4, 3, TradeMode::Full, &dir)
+                .with_champions(vec![Champion {
+                    generation: 12,
+                    net: net.clone(),
+                    run: Some("neat-9".to_string()),
+                    race: false,
+                }])
+                .with_flagship("racer@12")
+        };
+        let (first, known) = server();
+        assert!(known);
+        assert_eq!(
+            first.roster()[0],
+            ("racer@12".into(), "Neat 9 · v12 · race opening".into())
+        );
+        let names: Vec<String> = first.roster().into_iter().map(|r| r.0).collect();
+        assert_eq!(names, ["racer@12", "house@1", "trained@12"]);
+
+        // The default, with the network alone still there for the asking.
+        let host = "keytest0000000000";
+        let id = first.deal("bot2=trained@12", host);
+        assert_eq!(seat_agent(&first, &id, 1), "racer@12");
+        assert_eq!(seat_agent(&first, &id, 2), "trained@12");
+        assert!(first.set_bot(&id, host, 3, "house@1").is_ok());
+        assert!(first.set_bot(&id, host, 3, "racer@12").is_ok());
+        assert_eq!(seat_agent(&first, &id, 3), "racer@12");
+
+        // Each comes back to its own chair after a restart.
+        {
+            let mut tables = first.tables.lock().unwrap();
+            let t = tables.iter_mut().find(|t| t.id == id).expect("dealt");
+            let v = t.session.version();
+            t.session.act(0, v).expect("the opening is playable");
+        }
+        first.keep(&id);
+        let (again, _) = server();
+        assert!(again.seat(&id));
+        assert_eq!(seat_agent(&again, &id, 1), "racer@12");
+        assert_eq!(seat_agent(&again, &id, 2), "trained@12");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn declaring_a_champion_nobody_loaded_is_refused_rather_than_ignored() {
         // Falling back to the house bot here would be the failure that hides:
         // the server runs, the lobby looks right, and every table dealt
         // without a choice quietly plays the wrong opponent.
         let dir = std::env::temp_dir().join(format!("carranta-flagx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (server, known) = Server::new(4, 3, TradeMode::Full, &dir).with_flagship(1369);
+        let (server, known) =
+            Server::new(4, 3, TradeMode::Full, &dir).with_flagship("trained@1369");
         assert!(
             !known,
             "no champion is loaded, so none can be the strongest"
@@ -4226,11 +4327,13 @@ mod tests {
                 generation: 12,
                 net: champion(5),
                 run: None,
+                race: false,
             },
             Champion {
                 generation: 40,
                 net: champion(9),
                 run: None,
+                race: false,
             },
         ];
 
@@ -4287,6 +4390,7 @@ mod tests {
             generation: 40,
             net: champion(9),
             run: None,
+            race: false,
         }]);
         assert!(half.seat(&id));
         {

@@ -35,4 +35,17 @@
 # strong opposition, and an empty chair at a table with a person in it is
 # facing the second problem, not the first. That is the reading this line
 # rests on, and it is a judgement rather than a sweep.
-1798
+#
+# racer@1798, measured 2027-01-01: the same network with its four setup moves
+# chosen by the race to ten points (carranta-llm, race_opening) instead of by
+# the network. 400 boards a side, seed 4000000, deep, both players on the same
+# boards, by `--example race_opening`:
+#   vs trained-1798  -0.105            53.6% [51.5, 55.7]
+#   vs trained-1905  -0.194            55.5%  (1798 as it was: 52.5%)
+#   vs trained-1159  -0.367            63.2%  (59.1%)
+#   vs anchor        -1.342            93.1%  (90.0%)
+#   vs gen-642       -0.687            81.3%  (81.8%, no difference shown)
+#   solo             -1.522            81.8%  (70.5%)
+# It wins every axis 1798 had but one, which it ties, and no longer gives up
+# the solo one.
+racer@1798

@@ -177,6 +177,10 @@ pub const HOUSE_VERSION: u32 = 1;
 /// needs them to be.
 pub const TRAINED: &str = "trained";
 
+/// The same champion with its setup moves chosen by the race to ten points
+/// instead of by the network. It plays differently, so it is another player.
+pub const RACER: &str = "racer";
+
 /// The heuristic policy.
 ///
 /// Deterministic: the same position yields the same move. Exact ties break on
