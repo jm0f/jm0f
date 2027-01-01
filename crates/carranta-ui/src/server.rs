@@ -1453,7 +1453,15 @@ impl Server {
         let discard_secs: u64 = param(query, "discardSecs")
             .and_then(|v| v.parse().ok())
             .unwrap_or(DEFAULT_DISCARD_SECS);
-        let name = param(query, "name").unwrap_or_default();
+        // What they said, or what they said last time, which is `sit`'s rule for
+        // somebody joining and has to hold for whoever opens the table too. It
+        // did not: the host was "Player 1" in their own game unless the page
+        // remembered a name for them, and the page's memory belongs to one
+        // address and one browser.
+        let name = match called(&decode(&param(query, "name").unwrap_or_default())) {
+            said if !said.is_empty() => said,
+            _ => self.people.name(player),
+        };
         let log_shown = param(query, "log").as_deref() != Some("off");
         let public = wants_public(query);
         let named = param(query, "game").unwrap_or_default();
@@ -1470,7 +1478,7 @@ impl Server {
             .with_pace(pace)
             .with_bank_exact(bank_exact)
             .with_discard_secs(discard_secs)
-            .with_name(&decode(&name));
+            .with_name(&name);
         // Who plays the chairs nobody is sitting in, as the link asked. The
         // house bot unless a champion was named, which is the default worth
         // having: it is the player every rating is measured against, and a
@@ -6733,6 +6741,40 @@ mod tests {
             }
         }
         !inside
+    }
+
+    #[test]
+    fn a_host_is_called_what_they_are_already_called() {
+        let dir = std::env::temp_dir().join(format!("carranta-hostname-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let server = Server::new(4, 1, TradeMode::Full, &dir);
+        let host = server.people.arrive("").principal;
+        let called = |id: &str| {
+            let tables = server.tables.lock().unwrap();
+            let t = tables.iter().find(|t| t.id == id).expect("dealt");
+            let seat = t.seat_of(&host).expect("seated");
+            t.session.name_of(seat).to_string()
+        };
+
+        // Nobody has said, so nobody is called anything.
+        assert_eq!(called(&server.deal("seats=4", &host)), "");
+
+        // Known by name, and the table they open says so, in the room and in
+        // the file the analytics are read from.
+        server.people.rename(&host, "Diet Coke");
+        let id = server.deal("seats=4&pace=instant", &host);
+        assert_eq!(called(&id), "Diet Coke");
+        assert!(server.begin(&id));
+        assert_eq!(called(&id), "Diet Coke", "and after the draw");
+        let tables = server.tables.lock().unwrap();
+        let saved = saved_of(tables.iter().find(|t| t.id == id).expect("dealt"));
+        drop(tables);
+        let chair = saved.setup.chairs.iter().find(|c| c.who == host);
+        assert_eq!(chair.expect("a chair").name, "Diet Coke");
+
+        // A name said for this table is the one it uses, and is read as text.
+        assert_eq!(called(&server.deal("name=Dr%20Pepper", &host)), "Dr Pepper");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
