@@ -14,5 +14,9 @@ carranta-core = { path = "../carranta-core" }
 name = "pilot"
 test = true
 
+[[example]]
+name = "lookahead"
+test = true
+
 [lints.rust]
 unsafe_code = "forbid"

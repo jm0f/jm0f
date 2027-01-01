@@ -23,6 +23,7 @@ use std::sync::Mutex;
 use carranta_core::state::TradeMode;
 
 use carranta_core::action::Illegal;
+use carranta_llm::planner::Planner;
 
 use crate::game::{Clock, DEFAULT_DISCARD_SECS, Pace, Refused, Session};
 use crate::json;
@@ -967,6 +968,8 @@ pub enum Plays {
     Planner,
     /// The same with its setup moves chosen by the race: `planner-race@N`.
     PlannerRace,
+    /// That one playing its best plans on first: `planner-playouts@N`.
+    PlannerPlayouts,
 }
 
 impl Plays {
@@ -978,13 +981,20 @@ impl Plays {
         }
     }
 
-    /// The same network opening by the race, if it does not already.
-    fn racing(self) -> Option<Self> {
+    /// The other players the same file can be.
+    fn others(self) -> &'static [Self] {
         match self {
-            Plays::Network => Some(Plays::Race),
-            Plays::Planner => Some(Plays::PlannerRace),
-            Plays::Race | Plays::PlannerRace => None,
+            Plays::Network => &[Plays::Race],
+            Plays::Planner => &[Plays::PlannerRace, Plays::PlannerPlayouts],
+            Plays::Race | Plays::PlannerRace | Plays::PlannerPlayouts => &[],
         }
+    }
+
+    fn plans(self) -> bool {
+        matches!(
+            self,
+            Plays::Planner | Plays::PlannerRace | Plays::PlannerPlayouts
+        )
     }
 }
 
@@ -996,16 +1006,19 @@ impl Champion {
             Plays::Race => carranta_bot::RACER,
             Plays::Planner => carranta_bot::PLANNER,
             Plays::PlannerRace => carranta_bot::PLANNER_RACE,
+            Plays::PlannerPlayouts => carranta_bot::PLANNER_PLAYOUTS,
         };
         format!("{name}@{}", self.generation)
     }
 
     fn sit(&self, session: &mut Session, seat: u8) {
+        let mut plan = |new| session.seat_planner(seat, &self.net, self.generation, new);
         match self.plays {
+            Plays::Planner => plan(Planner::new),
+            Plays::PlannerRace => plan(Planner::racing),
+            Plays::PlannerPlayouts => plan(Planner::ahead),
             Plays::Network => session.seat_trained(seat, &self.net, self.generation),
             Plays::Race => session.seat_racer(seat, &self.net, self.generation),
-            Plays::Planner => session.seat_planner(seat, &self.net, self.generation, false),
-            Plays::PlannerRace => session.seat_planner(seat, &self.net, self.generation, true),
         }
     }
 }
@@ -1021,6 +1034,7 @@ fn label_of(c: &Champion) -> String {
     match c.plays {
         Plays::Planner => return format!("Planner v{}", c.generation),
         Plays::PlannerRace => return format!("Planner v{} · race opening", c.generation),
+        Plays::PlannerPlayouts => return format!("Planner v{} · play-outs", c.generation),
         Plays::Network | Plays::Race => {}
     }
     let name = match &c.run {
@@ -1119,14 +1133,13 @@ impl Server {
             return m.seat(seed, None);
         };
         let mut c = c.clone();
-        let policy: Box<dyn carranta_bot::Policy + Send> =
-            if matches!(c.plays, Plays::Planner | Plays::PlannerRace) {
-                c.plays = Plays::Planner;
-                Box::new(carranta_llm::planner::Planner::new(c.net.clone(), seed))
-            } else {
-                c.plays = Plays::Network;
-                Box::new(DeepNetPolicy::new(c.net.clone(), seed))
-            };
+        let policy: Box<dyn carranta_bot::Policy + Send> = if c.plays.plans() {
+            c.plays = Plays::Planner;
+            Box::new(Planner::new(c.net.clone(), seed))
+        } else {
+            c.plays = Plays::Network;
+            Box::new(DeepNetPolicy::new(c.net.clone(), seed))
+        };
         m.seat(seed, Some((policy, &label_of(&c))))
     }
 
@@ -1164,18 +1177,16 @@ impl Server {
     /// Make sure `agent` can be seated, and answer whether it can.
     ///
     /// `racer@N` is the network of `trained@N` opening by the race, and
-    /// `planner-race@N` is `planner@N` doing so. Neither needs a file of its
-    /// own: naming it here is what puts it on the list.
+    /// `planner-race@N` is `planner@N` doing so, and `planner-playouts@N` plays
+    /// its plans on besides. None needs a file of its own: naming it here is
+    /// what puts it on the list.
     #[must_use]
     pub fn with_seatable(mut self, agent: &str) -> (Self, bool) {
-        let racer = self.champions.iter().find_map(|c| {
-            let r = Champion {
-                plays: c.plays.racing()?,
-                ..c.clone()
-            };
-            (r.agent() == agent).then_some(r)
+        let other = self.champions.iter().find_map(|c| {
+            let of = |&plays: &Plays| Champion { plays, ..c.clone() };
+            c.plays.others().iter().map(of).find(|o| o.agent() == agent)
         });
-        if let Some(r) = racer {
+        if let Some(r) = other {
             let mut all = std::mem::take(&mut self.champions);
             all.push(r);
             self = self.with_champions(all);
@@ -1185,7 +1196,8 @@ impl Server {
     }
 
     /// Name the champion an empty chair plays when the link says nothing:
-    /// `trained@N`, `racer@N`, `planner@N` or `planner-race@N`.
+    /// `trained@N`, `racer@N`, `planner@N`, `planner-race@N` or
+    /// `planner-playouts@N`.
     ///
     /// Answers whether the generation is one this server actually holds, so a
     /// caller can refuse to start rather than run on with a default that
@@ -4560,6 +4572,12 @@ mod tests {
                 "racer@12"
             ]
         );
+        let (led, known) = led.with_seatable("planner-playouts@4");
+        assert!(known);
+        let offered = ("planner-playouts@4".into(), "Planner v4 · play-outs".into());
+        assert!(led.roster().contains(&offered));
+        let id = led.deal("bot1=planner-playouts@4", "keytest0000000000");
+        assert_eq!(seat_agent(&led, &id, 1), "planner-playouts@4");
         let id = led.deal("bot2=racer@12", "keytest0000000000");
         assert_eq!(seat_agent(&led, &id, 1), "planner-race@4");
         assert_eq!(seat_agent(&led, &id, 2), "racer@12");

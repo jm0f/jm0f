@@ -9,6 +9,9 @@
 //!   --judge FILE   a champion file doing the judging inside the search
 //!   --against-judge FILE  the same search with another judge as the opponent
 //!   --against-deep the lookahead house bot as the opponent
+//!   --playouts P:N,..  the judged player plays its best P plans on N times
+//!                  each, then the best of those again, before taking one
+//!   --odds A,B     what the judge's score is worth in wins, for --playouts
 //!   --offers N     offers followed through the turn
 //!   --no-handover  judge a turn's position without handing the turn over
 //!   --veil         hide opponents' cards from the player being measured
@@ -37,6 +40,9 @@ use carranta_core::state::{OfferShapes, Phase, State, TradeMode};
 #[path = "../../carranta-llm/src/veil.rs"]
 mod veil;
 use veil::Veiled;
+#[path = "../../carranta-llm/src/playouts.rs"]
+mod playouts;
+use playouts::{Playouts, Stages};
 
 const PAIRS: &[[bool; 4]] = &[
     [true, true, false, false],
@@ -92,6 +98,7 @@ fn main() {
     let (mut hide, mut hide_against, mut mode) = (false, false, TradeMode::Full);
     let (mut judge, mut against_deep): (Option<Net>, bool) = (None, false);
     let mut rival: Option<Net> = None;
+    let (mut stages, mut odds): (Stages, _) = (Vec::new(), [0.0; 2]);
     let mut threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -123,6 +130,17 @@ fn main() {
                 rival = Some(Net::parse(&text).expect("not a champion file").0);
             }
             "--against-deep" => against_deep = true,
+            "--playouts" => {
+                let part = |s: &str| {
+                    let (plans, times) = s.split_once(':').expect("PLANS:TIMES");
+                    (plans.parse().unwrap(), times.parse().unwrap())
+                };
+                stages = value().split(',').map(part).collect();
+            }
+            "--odds" => {
+                let v: Vec<f64> = value().split(',').map(|n| n.parse().unwrap()).collect();
+                odds = v.try_into().expect("two numbers");
+            }
             "--offers" => search.offers = value().parse().unwrap(),
             "--no-handover" => search.handover = false,
             "--depth" => search.depth = value().parse::<u8>().unwrap().max(1),
@@ -137,6 +155,14 @@ fn main() {
         }
     }
 
+    if !stages.is_empty() {
+        assert!(
+            hide && judge.is_some(),
+            "--playouts needs --judge and --veil"
+        );
+        assert!(odds[0] > 0.0, "--playouts needs --odds");
+    }
+
     let next = AtomicUsize::new(0);
     let play = |board: u64, seats: &[bool; 4]| {
         let mut ps: Vec<Timed> = (0..4)
@@ -144,6 +170,11 @@ fn main() {
                 // Off the board's own stream, or the ties would track the dice.
                 let s = (board * 31 + i as u64) ^ 0x9E37_79B9_7F4A_7C15;
                 let p: Box<dyn Policy> = match (seats[i], plain, &net) {
+                    (true, false, _) if !stages.is_empty() => {
+                        let net = judge.clone().unwrap();
+                        let p = Playouts::new(net, s, search, odds, stages.clone());
+                        seat(p, true)
+                    }
                     (true, false, _) if judge.is_some() => seat(
                         DeepHeuristic::with_net(judge.clone().unwrap(), s, search),
                         hide,

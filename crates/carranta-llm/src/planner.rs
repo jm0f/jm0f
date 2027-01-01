@@ -13,7 +13,10 @@
 //! [`race_opening`]. Over 400 boards that beat the planner's own opening in
 //! 56.1% of games, and won 4.5 and 5.6 points more alone against three others.
 //!
-//! The slowest moves take tens of milliseconds, and an opening by the race up to
+//! [`Planner::ahead`] also plays its best plans on before it takes one
+//! ([`Playouts`]), in the time it is given.
+//!
+//! Without that the slowest moves take tens of milliseconds, and an opening by the race up to
 //! half a second, so they are worked out aside.
 //! Another network or another [`Search`] makes a different player, and needs a
 //! version of its own.
@@ -28,12 +31,25 @@ use carranta_core::Action;
 use carranta_core::state::State;
 
 use crate::aside::Aside;
+use crate::playouts::{Playouts, Stages};
 use crate::race::race_opening;
 use crate::reach::setting_up;
 use crate::veil::veil;
 
 /// Long enough for most moves, and about what a champion takes.
 const PATIENCE: Duration = Duration::from_millis(2);
+
+/// The longest a move is played on for. A table waits about this long between
+/// bots' moves anyway, and the thinking is done meanwhile.
+const LIMIT: Duration = Duration::from_millis(700);
+
+/// What the network's score is worth in wins, as it was fitted with.
+const ODDS: [f64; 2] = [0.051719572257484685, -2.3354781023058813];
+
+/// Six plans six times each, then the best three twelve times more.
+fn stages() -> Stages {
+    vec![(6, 6), (3, 12)]
+}
 
 /// The search it was fitted in and measured with.
 fn search() -> Search {
@@ -47,12 +63,15 @@ fn search() -> Search {
 }
 
 pub struct Planner {
+    /// Takes the moves, unless `ahead` does, and answers offers. Offers are
+    /// answered where a table waits, so never by what may be busy for long.
     bot: Arc<Mutex<DeepHeuristic>>,
+    ahead: Option<Arc<Mutex<Playouts>>>,
     aside: Aside,
     race: bool,
 }
 
-fn hold(bot: &Mutex<DeepHeuristic>) -> MutexGuard<'_, DeepHeuristic> {
+fn hold<T>(bot: &Mutex<T>) -> MutexGuard<'_, T> {
     bot.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -60,6 +79,7 @@ impl Planner {
     pub fn new(net: Net, seed: u64) -> Self {
         Planner {
             bot: Arc::new(Mutex::new(DeepHeuristic::with_net(net, seed, search()))),
+            ahead: None,
             aside: Aside::default(),
             race: false,
         }
@@ -71,6 +91,24 @@ impl Planner {
             race: true,
             ..Self::new(net, seed)
         }
+    }
+
+    /// The same as [`Self::racing`], playing its best plans on.
+    pub fn ahead(net: Net, seed: u64) -> Self {
+        let p = Playouts::new(net.clone(), seed, search(), ODDS, stages()).within(LIMIT);
+        Self::playing(net, seed, p)
+    }
+
+    fn playing(net: Net, seed: u64, p: Playouts) -> Self {
+        Planner {
+            ahead: Some(Arc::new(Mutex::new(p))),
+            ..Self::racing(net, seed)
+        }
+    }
+
+    /// Whether it plays its plans on.
+    pub fn plays_ahead(&self) -> bool {
+        self.ahead.is_some()
     }
 
     /// Whether it opens by the race.
@@ -85,11 +123,14 @@ impl Planner {
         legal: &[Action],
     ) -> impl FnOnce() -> Action + Send + 'static {
         let (bot, legal, s) = (self.bot.clone(), legal.to_vec(), *state);
+        let ahead = self.ahead.clone();
         let race = self.race && setting_up(state) && legal.len() > 1;
         move || {
             let me = s.decider() as usize;
             if race {
                 race_opening(&s, me, &legal)
+            } else if let Some(p) = ahead {
+                hold(&p).choose(&veil(&s, me), &legal)
             } else {
                 hold(&bot).choose(&veil(&s, me), &legal)
             }
@@ -158,6 +199,49 @@ mod tests {
             assert_eq!(a, measured.choose(&s, &legal));
             s.apply(a).unwrap();
         }
+    }
+
+    /// The network the lobby seats: a made-up one has no plans worth weighing.
+    fn real() -> Net {
+        let text = include_str!("../../../bots/planner-4.net");
+        Net::parse(text).expect("a network").0
+    }
+
+    #[test]
+    fn playing_ahead_it_plays_what_was_measured() {
+        let fresh = || Playouts::new(real(), 7, search(), ODDS, vec![(6, 2), (3, 2)]);
+        let mut s = Market::Live.open(3);
+        let mut seated = Planner::playing(real(), 7, fresh());
+        let mut measured = Veiled(fresh());
+        let (mut legal, mut played) = (Vec::new(), 0);
+        for _ in 0..90 {
+            s.legal_into(&mut legal);
+            let a = if setting_up(&s) {
+                // The opening has its own test.
+                legal[0]
+            } else {
+                let began = Instant::now();
+                while !seated.ready_move(&s, &legal) {
+                    assert!(began.elapsed() < Duration::from_secs(60));
+                }
+                let a = seated.choose(&s, &legal);
+                assert_eq!(a, measured.choose(&s, &legal));
+                played += 1;
+                a
+            };
+            s.apply(a).unwrap();
+        }
+        assert!(played > 50 && measured.0.counts[0] > 5);
+    }
+
+    #[test]
+    fn an_offer_is_answered_while_it_plays_ahead() {
+        let s = Market::Live.open(3);
+        let mut p = Planner::ahead(real(), 7);
+        let busy = p.ahead.clone().unwrap();
+        let _held = hold(&busy);
+        // It would wait for ever if the two shared a lock.
+        p.accepts(&s, 1, 0);
     }
 
     #[test]

@@ -741,18 +741,19 @@ impl Session {
         self.open_the_market();
     }
 
-    /// The same for a network that judges whole turns, opening by the race to
-    /// ten points if `race`.
-    pub fn seat_planner(&mut self, seat: u8, net: &Net, generation: u32, race: bool) {
+    /// The same for a network that judges whole turns, as the kind of planner
+    /// `new` makes of it.
+    pub fn seat_planner(
+        &mut self,
+        seat: u8,
+        net: &Net,
+        generation: u32,
+        new: fn(Net, u64) -> Planner,
+    ) {
         let Some(slot) = self.bots.get_mut(seat as usize) else {
             return;
         };
-        let (net, seed) = (net.clone(), seat_seed(self.seed, seat));
-        let planner = if race {
-            Planner::racing(net, seed)
-        } else {
-            Planner::new(net, seed)
-        };
+        let planner = new(net.clone(), seat_seed(self.seed, seat));
         *slot = Brain::Planner(Box::new(planner), generation);
         self.open_the_market();
     }
@@ -854,7 +855,9 @@ impl Session {
                 format!("{}@{generation}", carranta_bot::RACER)
             }
             Some(Brain::Planner(p, generation)) => {
-                let name = if p.races() {
+                let name = if p.plays_ahead() {
+                    carranta_bot::PLANNER_PLAYOUTS
+                } else if p.races() {
                     carranta_bot::PLANNER_RACE
                 } else {
                     carranta_bot::PLANNER
@@ -3032,9 +3035,12 @@ mod tests {
         let (net, _) = Net::parse(text).expect("a network");
         let mut s = Session::new(4, 21, TradeMode::Full).with_people(&[]);
         for seat in 0..4 {
-            let race = seat % 2 == 1;
-            s.seat_planner(seat, &net, 4, race);
-            let name = if race { "planner-race@4" } else { "planner@4" };
+            let (new, name): (fn(Net, u64) -> Planner, _) = match seat {
+                0 => (Planner::new, "planner@4"),
+                1 => (Planner::racing, "planner-race@4"),
+                _ => (Planner::ahead, "planner-playouts@4"),
+            };
+            s.seat_planner(seat, &net, 4, new);
             assert_eq!(s.agent_of(seat), name);
         }
         let began = std::time::Instant::now();

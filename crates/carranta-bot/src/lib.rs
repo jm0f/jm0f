@@ -212,6 +212,9 @@ pub const PLANNER: &str = "planner";
 /// [`RACER`] is to [`TRAINED`].
 pub const PLANNER_RACE: &str = "planner-race";
 
+/// [`PLANNER_RACE`] playing its best plans on before it takes one.
+pub const PLANNER_PLAYOUTS: &str = "planner-playouts";
+
 /// The heuristic policy.
 ///
 /// Deterministic: the same position yields the same move. Exact ties break on

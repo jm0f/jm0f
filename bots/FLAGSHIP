@@ -71,7 +71,18 @@
 #   solo vs 1905s        64.6%  (59.0%)  difference +5.6 [2.2, 9.0]
 #   vs gen-642           94.1%  (91.4%)  difference +2.7 [0.4, 5.0]
 #
+# planner-playouts@4, measured 2027-01-01: planner-race@4 playing its best plans
+# on before it takes one (carranta-llm, playouts.rs), six plans six times and the
+# best three twelve times more, without the lobby's time limit. By `--example
+# planner --playouts 6:6,3:12`, 200 boards head to head and 400 alone, the alone
+# ones on the same boards with and without:
+#   vs planner-race@4    53.4% [50.9, 55.9]
+#   solo vs racers       66.8%  (61.8%)  difference +5.1 [2.3, 7.8]
+#   solo vs 1905s        67.2%  (63.0%)  difference +4.2 [1.4, 7.0]
+#   vs gen-642           95.5%  (94.1%)  difference +1.4 [-0.2, 3.0], 200 boards
+#
 # The first line below plays the empty chairs. Any after it have no file of
 # their own and stay on the list for the tables and links that name them.
+planner-playouts@4
 planner-race@4
 racer@1798
