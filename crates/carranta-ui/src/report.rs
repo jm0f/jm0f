@@ -1153,9 +1153,9 @@ fn building(study: &Study, who: &[String], place: &[Option<usize>], seats: usize
     }
     let mut b = String::from("<section>");
     b.push_str(&card_head(
-        "Roads and buildings",
-        "Where each seat's cards went, and what stopped them spending more. The \
-         ledger above says how many cards were spent on building; this says on \
+        "What was built",
+        "Where each seat's cards went, and what stopped them spending more. \
+         Production, under Income, says how many cards were spent on building; this says on \
          what. Prices are read off the hand rather than from the rules, so a road \
          from a Road Building card costs what it really cost, which is nothing.",
     ));
@@ -1213,7 +1213,6 @@ fn building(study: &Study, who: &[String], place: &[Option<usize>], seats: usize
     cells.push(all_spent.to_string());
     b.push_str(&totals(&cells));
     b.push_str(T_CLOSE);
-    b.push_str(&roads(study, who, place, seats));
     b.push_str(&walls(study, who, place, seats));
     b.push_str("</section>");
     b
@@ -1547,7 +1546,7 @@ fn offers(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) 
 
 /// What kind of board this was, beyond how the pips were shared out.
 ///
-/// The tables above answer "which resource did the deal favour". They cannot
+/// Land and Ports answer "which resource did the deal favour". They cannot
 /// answer "what sort of board is this", and two boards can owe every resource the
 /// same pips and play completely differently: one with its ore spread around the
 /// island and one with all of it in a corner are not the same game.
@@ -1662,12 +1661,7 @@ fn deal(study: &Study) -> String {
 /// production table it is often the resource the board was giving it most of.
 fn thrown(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) -> String {
     let h = &study.hands;
-    if seats == 0
-        || (0..seats)
-            .flat_map(|p| h.thrown[p].iter().copied())
-            .sum::<u32>()
-            == 0
-    {
+    if seats == 0 {
         return String::new();
     }
     let mut b = String::from(T_OPEN);
@@ -1681,8 +1675,24 @@ fn thrown(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) 
     heads.extend(RESOURCE_NAMES.iter().map(|n| (*n, "")));
     heads.push((
         "all of it",
-        "Every card this seat discarded, which is the ledger's discarded row \
-         above reached from the other side.",
+        "Every card this seat discarded, which is the discarded row in \
+         Production, under Income, reached from the other side.",
+    ));
+    heads.push((
+        "most at once",
+        "The most cards this seat ever held at one time. A peak is a moment \
+         rather than a flow, so it is not part of any total.",
+    ));
+    // What made the discards possible, which is a different fact from what they
+    // cost: a seat that ended thirty turns holding eight cards was betting every
+    // one of them that the next seven belonged to somebody else.
+    heads.push((
+        "turns over seven",
+        "Turns this seat ended holding more than seven cards, which is the hand \
+         a seven takes half of (R-6.2), with the share of the game in brackets. \
+         The discards are what that cost; this is how long they were exposed to \
+         it. Discarding nothing all game is careful play or a quiet table, and \
+         only the two together say which.",
     ));
     b.push_str(&head_row(&heads));
     b.push_str("</thead><tbody>");
@@ -1703,12 +1713,24 @@ fn thrown(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) 
         } else {
             all.to_string()
         });
+        cells.push(study.report.peak_hand[p].to_string());
+        cells.push(if h.turns == 0 || h.over[p] == 0 {
+            NONE.to_string()
+        } else {
+            format!(
+                "{} <span class=\"worth\">({:.0}%)</span>",
+                h.over[p],
+                100.0 * f64::from(h.over[p]) / h.turns as f64
+            )
+        });
         b.push_str(&row(&cells, false));
     }
     b.push_str("</tbody>");
     let mut cells = vec!["the table".to_string()];
     cells.extend(foot.iter().map(|n| n.to_string()));
     cells.push(foot.iter().sum::<u32>().to_string());
+    // Peaks and exposures are each seat's own; their sums are not anything.
+    cells.extend([NONE.to_string(), NONE.to_string()]);
     b.push_str(&totals(&cells));
     b.push_str(T_CLOSE);
     b
@@ -1865,7 +1887,7 @@ fn mean_of(total: u32, over: u32) -> String {
 
 /// What the trading was worth, rather than how much of it there was.
 ///
-/// The counts above say a seat traded eleven times. They cannot say whether it
+/// The counts in Offers say a seat traded eleven times. They cannot say whether it
 /// came out of those eleven ahead, what it paid, or which seat it spent the game
 /// feeding. Cards are the unit here, and every figure is derived from the list
 /// of deals the trades card already keeps, read from both sides: a deal is
@@ -1967,7 +1989,7 @@ fn flows(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) -
 
 /// The robber as a blockade rather than as a thief.
 ///
-/// The sankey above says who took cards from whom, which is the robber's other
+/// The sankey in Robberies says who took cards from whom, which is the robber's other
 /// job and the noisier one. This is the quiet one: a robber parked on the wheat
 /// 8 for thirty turns decides a game without stealing a single card, and until
 /// now the page had no way to say so. Turns blockaded is the exposure; cards
@@ -2734,8 +2756,6 @@ fn reach(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) -
     }
     b.push_str("</tbody>");
     b.push_str(T_CLOSE);
-    b.push_str(&per_resource(study, who, place, seats));
-    b.push_str(&trail(study, who, seats));
     b.push_str("</section>");
     b
 }
@@ -2750,7 +2770,7 @@ fn mean_engine(study: &Study, seat: usize) -> f64 {
 
 /// Coverage a resource at a time, which is the builder's version of the question.
 ///
-/// The column above answers "does a roll pay me anything", which is what a trader
+/// Coverage answers "does a roll pay me anything", which is what a trader
 /// wants to know. A builder wants something sharper: a settlement costs a brick,
 /// a wood, a wool and a wheat, and a seat covered on four numbers that all make
 /// wool is not covered for anything it is trying to build. A blank here is a
@@ -2766,7 +2786,7 @@ fn per_resource(study: &Study, who: &[String], place: &[Option<usize>], seats: u
         "",
         "The chance a roll pays this seat this resource, averaged over the game, \
          robber and all. Not a share of anything: the five do not add to the \
-         coverage above, because one roll can pay two resources at once and is \
+         figure in Coverage, because one roll can pay two resources at once and is \
          counted under both.",
     )];
     heads.extend(RESOURCE_NAMES.iter().map(|n| (*n, "")));
@@ -3534,6 +3554,10 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     // reports of the one that is picked. The order the tabs read is not the
     // order the panes are built in below: building keeps the file's
     // long-standing narrative order, and this list is free to disagree.
+    //
+    // One question to a report. Tables that answer the same question share a
+    // page even where that means scrolling; a table that answers another one
+    // gets a tab of its own.
     const TABS: [(&str, &str, &[(&str, &str)]); 6] = [
         (
             "catSummary",
@@ -3549,16 +3573,18 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
             "catBoard",
             "Board",
             &[
-                ("tabBoard", "The board"),
+                ("tabLand", "Land"),
+                ("tabPorts", "Ports"),
+                ("tabLayout", "Layout"),
                 ("tabOpening", "Opening"),
                 ("tabCoverage", "Coverage"),
+                ("tabByResource", "Coverage by resource"),
             ],
         ),
         (
             "catIncome",
             "Income",
             &[
-                ("tabDice", "Dice"),
                 ("tabProduction", "Production"),
                 ("tabPerTurn", "Per turn"),
                 ("tabByStage", "By stage"),
@@ -3570,7 +3596,9 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
             "Building",
             &[
                 ("tabEngine", "Engine"),
-                ("tabBuilding", "Roads and buildings"),
+                ("tabGrowth", "Growth"),
+                ("tabBuilding", "What was built"),
+                ("tabRoads", "Roads"),
                 ("tabDevCards", "Development cards"),
             ],
         ),
@@ -3580,13 +3608,18 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
             &[
                 ("tabOffers", "Offers"),
                 ("tabTrades", "Who traded with whom"),
+                ("tabBalance", "Trade balance"),
                 ("tabWanted", "What was wanted"),
             ],
         ),
         (
             "catRobber",
             "Robber",
-            &[("tabMilitia", "Militia and robber")],
+            &[
+                ("tabRobberies", "Robberies"),
+                ("tabBlockades", "Blockades"),
+                ("tabDiscards", "Discards"),
+            ],
         ),
     ];
     // Result opens, because "who won" is the first question anybody brings to
@@ -3639,18 +3672,48 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     // end deals them out in the tab order above.
     let mut panes: Vec<(&str, String)> = Vec::new();
     let mut b = String::new();
-    let _ = write!(
-        b,
-        "<section><h1>Game {id}</h1>\
-         <p class=\"lede\">{seats} players, {mode} market, seed {seed}. \
-         {turns} turns, {actions} actions.</p></section>",
-        id = esc(&saved.id),
-        mode = format!("{:?}", saved.mode).to_lowercase(),
-        seed = crate::game::seed_code(saved.seed),
-        turns = r.turns,
-        actions = r.actions,
-    );
-    panes.push(("Overview", std::mem::take(&mut b)));
+    // No title of its own: the masthead already names the game.
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Overview",
+        "What was played, and under it the dice it was played with: the facts \
+         that belong to the whole table rather than to any seat.",
+    ));
+    b.push_str(T_OPEN);
+    b.push_str("<thead>");
+    b.push_str(&head_row(&[
+        ("", ""),
+        ("players", "Seats at the table, people and bots alike."),
+        (
+            "market",
+            "What trading was allowed: full, restricted or disabled.",
+        ),
+        (
+            "seed",
+            "What the board was dealt from. The same seed deals the same board.",
+        ),
+        ("turns", "Turns played, across every seat."),
+        (
+            "actions",
+            "Every move the game recorded, trades and rolls included.",
+        ),
+    ]));
+    b.push_str("</thead><tbody>");
+    b.push_str(&row(
+        &[
+            "this game".to_string(),
+            seats.to_string(),
+            format!("{:?}", saved.mode).to_lowercase(),
+            crate::game::seed_code(saved.seed),
+            r.turns.to_string(),
+            r.actions.to_string(),
+        ],
+        false,
+    ));
+    b.push_str("</tbody>");
+    b.push_str(T_CLOSE);
+    // The section stays open for the dice, which are built further down.
+    let mut overview = std::mem::take(&mut b);
 
     // ---- the result ---------------------------------------------------------
     // The five things that score (R-11.3), each as how many were held and, in
@@ -3812,8 +3875,9 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     panes.push(("Ratings", std::mem::take(&mut b)));
 
     // ---- the dice -----------------------------------------------------------
+    // Under Overview rather than Income: one pair of dice served every seat, and
+    // what each seat made of them is Expected vs actual.
     let total: u32 = r.rolls.iter().sum();
-    b.push_str("<section>");
     b.push_str(&card_head(
         "Dice",
         "No p-value, deliberately (§10.1). Across enough games one in twenty \
@@ -3822,7 +3886,8 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
          same information with no significance claim attached, and until there \
          is a second game it is withheld, because a percentile of one game is \
          not a percentile. Whether the generator itself is fair is a different \
-         question asked of millions of pooled rolls, never of one game.",
+         question asked of millions of pooled rolls, never of one game. What \
+         the dice did to each seat is in Expected vs actual, under Income.",
     ));
     // What a fair pair owes each number, at this many rolls.
     let expect = |n: u32| total as f64 * (6 - (n as i32 - 7).abs()) as f64 / 36.0;
@@ -3934,7 +3999,8 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     b.push_str(T_CLOSE);
     b.push_str("</section>");
 
-    panes.push(("Dice", std::mem::take(&mut b)));
+    overview.push_str(&std::mem::take(&mut b));
+    panes.push(("Overview", overview));
 
     // ---- production ---------------------------------------------------------
     // Every card that reached a hand or left it, by what moved it. This is the
@@ -4040,55 +4106,24 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
             .map(|s| study.ledger[s].held.to_string())
             .collect::<Vec<_>>(),
     ));
-    b.push_str(&row(
-        &std::iter::once(format!(
-            "<span data-tip=\"{}\">most at once</span>",
-            esc(
-                "The most cards this seat ever held at one time. Not part of \
-                 the ledger's arithmetic: a peak is a moment rather than a \
-                 flow, and it is here because it is a fact about the same hand."
-            )
-        ))
-        .chain((0..seats).map(|s| r.peak_hand[s].to_string()))
-        .collect::<Vec<_>>(),
-        false,
-    ));
-    // What made the discards possible, which is a different fact from what they
-    // cost: a seat that ended thirty turns holding eight cards was betting every
-    // one of them that the next seven belonged to somebody else.
-    if study.hands.turns > 0 {
-        b.push_str(&row(
-            &std::iter::once(format!(
-                "<span data-tip=\"{}\">turns over seven</span>",
-                esc(
-                    "Turns this seat ended holding more than seven cards, which \
-                     is the hand a seven takes half of (R-6.2). The discarded row \
-                     is what that cost; this is how long they were exposed to it. \
-                     Discarding nothing all game is careful play or a quiet \
-                     table, and only the two rows together say which."
-                )
-            ))
-            .chain((0..seats).map(|s| {
-                let over = study.hands.over[s];
-                if over == 0 {
-                    NONE.to_string()
-                } else {
-                    format!(
-                        "{over} <span class=\"worth\">({:.0}%)</span>",
-                        100.0 * f64::from(over) / study.hands.turns as f64
-                    )
-                }
-            }))
-            .collect::<Vec<_>>(),
-            false,
-        ));
-    }
     b.push_str("</tbody>");
     b.push_str(T_CLOSE);
-    b.push_str(&thrown(study, &who, &place, seats));
     b.push_str("</section>");
 
     panes.push(("Production", std::mem::take(&mut b)));
+
+    // ---- discards -----------------------------------------------------------
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Discards",
+        "What the sevens cost each hand, and how long each hand was exposed to \
+         one. The rule takes half the hand and the player chooses which half, \
+         so what was thrown away is a decision rather than a toll.",
+    ));
+    b.push_str(&thrown(study, &who, &place, seats));
+    b.push_str("</section>");
+
+    panes.push(("Discards", std::mem::take(&mut b)));
 
     // ---- production per turn -------------------------------------------------
     b.push_str(&curves(study, &who, &place, seats));
@@ -4109,8 +4144,8 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     // ---- the militia --------------------------------------------------------
     b.push_str("<section>");
     b.push_str(&card_head(
-        "Militia and robber",
-        "Where the robber went and what it took. The cards themselves are in \
+        "Robberies",
+        "What the robber took, and from whom. The cards themselves are in \
          Production, under Income, as stolen and robbed; this is who took them from \
          whom, which a per-player column cannot say. The robber moves on a \
          seven as well as on a militia, and most of these are sevens.",
@@ -4142,10 +4177,26 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     ));
     b.push_str("</tbody>");
     b.push_str(T_CLOSE);
-    b.push_str(&blockade(study, &who, &place, seats));
     b.push_str("</section>");
 
-    panes.push(("Militia", std::mem::take(&mut b)));
+    panes.push(("Robberies", std::mem::take(&mut b)));
+
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Blockades",
+        "What the robber cost by where it stood rather than by what it stole: \
+         the turns each seat played a hex short, the cards that kept from \
+         them, and the hexes it sat on longest.",
+    ));
+    let held = blockade(study, &who, &place, seats);
+    b.push_str(if held.is_empty() {
+        "<p class=\"note\">This game was too short for the robber to hold anything.</p>"
+    } else {
+        &held
+    });
+    b.push_str("</section>");
+
+    panes.push(("Blockades", std::mem::take(&mut b)));
 
     // ---- the market ---------------------------------------------------------
     // Three questions, a page each: what was offered, who dealt with whom, and
@@ -4212,17 +4263,32 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     b.push_str(&card_head(
         "Who traded with whom",
         "The circle counts each trade once, and takes the bank and the ports \
-         as parties, since a trade with the supply is still a trade. Under it, \
-         what the trades were worth to each seat.",
+         as parties, since a trade with the supply is still a trade. \
+         What the trades were worth to each seat is in Trade balance.",
     ));
     if study.trades.deals.is_empty() {
         b.push_str("<p class=\"note\">Nobody traded in this game.</p>");
     }
     b.push_str(&chord(study, &who, &place, seats));
-    b.push_str(&flows(study, &who, &place, seats));
     b.push_str("</section>");
 
     panes.push(("Trades", std::mem::take(&mut b)));
+
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Trade balance",
+        "What the trades were worth to each seat, in cards: what it gave, what \
+         it got back, and how much of that went to the seat that won.",
+    ));
+    let balance = flows(study, &who, &place, seats);
+    b.push_str(if balance.is_empty() {
+        "<p class=\"note\">Nobody traded in this game.</p>"
+    } else {
+        &balance
+    });
+    b.push_str("</section>");
+
+    panes.push(("Balance", std::mem::take(&mut b)));
 
     b.push_str("<section>");
     b.push_str(&card_head(
@@ -4246,6 +4312,23 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     b.push_str(&building(study, &who, &place, seats));
 
     panes.push(("Building", std::mem::take(&mut b)));
+
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Roads",
+        "What the roads did, since a road has no score and no production of its \
+         own: the ones that opened somewhere to settle, the ones that made the \
+         longest chain longer, and the ones that did neither.",
+    ));
+    let paved = roads(study, &who, &place, seats);
+    b.push_str(if paved.is_empty() {
+        "<p class=\"note\">Nobody built a road after the opening.</p>"
+    } else {
+        &paved
+    });
+    b.push_str("</section>");
+
+    panes.push(("Roads", std::mem::take(&mut b)));
 
     // ---- development cards --------------------------------------------------
     b.push_str("<section>");
@@ -4316,7 +4399,7 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     // ---- the board ----------------------------------------------------------
     b.push_str("<section>");
     b.push_str(&card_head(
-        "The board",
+        "Land",
         "What this board dealt, against what an average one deals. The discs \
          are a fixed set laid on a fixed set of hexes, so the average is not a \
          simulation: it is the mean pips of a disc times the hexes a resource \
@@ -4378,7 +4461,17 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     ]));
     b.push_str(T_CLOSE);
 
+    b.push_str("</section>");
+
+    panes.push(("Land", std::mem::take(&mut b)));
+
     // And the same question asked of the coast: was a port worth building on?
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Ports",
+        "The land each kind of port sits on, against what an average board puts \
+         there: whether a port was worth building on for its own sake.",
+    ));
     b.push_str(T_OPEN);
     b.push_str("<thead>");
     b.push_str(&head_row(&[
@@ -4472,10 +4565,26 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
         ),
     ]));
     b.push_str(T_CLOSE);
-    b.push_str(&deal(study));
     b.push_str("</section>");
 
-    panes.push(("Board", std::mem::take(&mut b)));
+    panes.push(("Ports", std::mem::take(&mut b)));
+
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Layout",
+        "How the hexes fell beside each other, which no total of pips can say: \
+         whether a resource was clumped or spread, and how good the best places \
+         to settle were.",
+    ));
+    let dealt = deal(study);
+    b.push_str(if dealt.is_empty() {
+        "<p class=\"note\">This board has no intersections to compare.</p>"
+    } else {
+        &dealt
+    });
+    b.push_str("</section>");
+
+    panes.push(("Layout", std::mem::take(&mut b)));
 
     // ---- the opening --------------------------------------------------------
     b.push_str("<section>");
@@ -4559,6 +4668,41 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     // make it. It belongs on a page that reads the whole store, which is the
     // cumulative statistics work still to come.
     panes.push(("Coverage", std::mem::take(&mut b)));
+
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Coverage by resource",
+        "The chance a roll pays each seat each resource. A seat can be paid \
+         often and still never in the card it needs; a blank is a resource it \
+         could only get by trading.",
+    ));
+    let each = per_resource(study, &who, &place, seats);
+    b.push_str(if each.is_empty() {
+        "<p class=\"note\">This game was too short to measure.</p>"
+    } else {
+        &each
+    });
+    b.push_str("</section>");
+
+    panes.push(("ByResource", std::mem::take(&mut b)));
+
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Growth",
+        "How often each economy paid against how much it paid, a point a \
+         quarter, the last one solid. Up and to the right is an engine getting \
+         both bigger and broader; straight up is more of the same numbers, \
+         which pays more and no more often.",
+    ));
+    let path = trail(study, &who, seats);
+    b.push_str(if path.is_empty() {
+        "<p class=\"note\">This game was too short to divide into quarters.</p>"
+    } else {
+        &path
+    });
+    b.push_str("</section>");
+
+    panes.push(("Growth", std::mem::take(&mut b)));
 
     // ---- the deck -----------------------------------------------------------
     // The same console every other screen wears: tabs on top, one pane shown,
@@ -4824,7 +4968,7 @@ main:has(.deck) { max-width: none; width: 100%; flex: 1;
 .subs label:hover { color: var(--foreground); }
 .pane { display: none; overflow-y: auto; min-height: 0; }
 .pane section { border: 0; background: none; box-shadow: none;
-                padding: .8rem 0 1.8rem; margin: 0; }
+                padding: .8rem 0; margin: 0; }
 /* Air between the things a pane stacks: a table, a drawing, a legend each
    get room to be read as their own element. */
 .pane .tw { margin: .9rem 0; }
@@ -5152,7 +5296,9 @@ tbody tr.sub:hover { background: transparent; }
    and the table was squeezed out of its own columns; the card has one measure
    and both of them want all of it. */
 .ring svg { display: block; width: 100%; height: auto; }
-.ring .frame { margin: 0 auto 1rem; }
+/* Held to a width, because its height follows: at the full column the circle
+   is taller than the pane and is never seen whole. */
+.ring .frame { margin: 0 auto 1rem; max-width: 640px; }
 /* ---- the timeline ----
    A lane a seat and a mark a thing, on the same turn axis as the chart above it.
    Events rather than quantities, so nothing is measured up the page and nothing
@@ -5474,17 +5620,30 @@ mod tests {
             "Production",
             "Production by stage",
             "Expected vs actual",
-            "Militia and robber",
+            "Robberies",
+            "Blockades",
+            "Discards",
             "Offers",
             "Who traded with whom",
+            "Trade balance",
             "What was wanted",
             "Development cards",
-            "Board",
+            "Overview",
+            "Land",
+            "Ports",
+            "Layout",
             "Opening",
             "Engine",
+            "Growth",
+            "What was built",
+            "Roads",
             "Coverage",
+            "Coverage by resource",
         ] {
-            assert!(html.contains(heading), "{heading} is a section");
+            assert!(
+                html.contains(&format!("\">{heading}</h2>")),
+                "{heading} is a section"
+            );
         }
         // And the thing §10.1 forbids is not on it.
         assert!(!html.contains("p-value ="), "no significance claim");
@@ -5514,7 +5673,7 @@ mod tests {
         );
         // Every pane is filled: a name that matches no report leaves a hole.
         let panes: Vec<&str> = html.split("<div class=\"pane pane").skip(1).collect();
-        assert_eq!(panes.len(), 19);
+        assert_eq!(panes.len(), 26);
         for p in panes {
             let (name, body) = p.split_once("\">").unwrap();
             assert!(body.starts_with("<section>"), "{name} is empty");
@@ -5846,7 +6005,7 @@ mod tests {
         // A figure that does not belong to the arithmetic around it says so
         // rather than being quietly left out of it.
         assert!(
-            html.contains("Not part of the ledger's arithmetic"),
+            html.contains("so it is not part of any total"),
             "the peak says why it is not in the sums"
         );
     }

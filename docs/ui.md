@@ -1575,6 +1575,25 @@ put in front of a person. §10's one rule shapes the writing throughout: **small
 n makes p-values invalid, large n makes them uninformative**, so every figure
 is paired with an effect size.
 
+The reports are tabs in six categories, and the rule for what gets a tab is **one
+question to a report**. Tables that answer the same question share a page even
+where that means scrolling, since splitting them would have a reader flipping
+between tabs to compare; a table that answers another question gets a tab of its
+own. That is why Time keeps both its tables and Robber has three reports.
+
+| Category | Reports |
+|---|---|
+| Summary | Overview, Result, Ratings, Time |
+| Board | Land, Ports, Layout, Opening, Coverage, Coverage by resource |
+| Income | Production, Per turn, By stage, Expected vs actual |
+| Building | Engine, Growth, What was built, Roads, Development cards |
+| Trading | Offers, Who traded with whom, Trade balance, What was wanted |
+| Robber | Robberies, Blockades, Discards |
+
+- **Overview**, what was played: players, market, seed, turns and actions, as a
+  table like every other report's. It has no title of its own, because the
+  masthead already names the game. The dice sit under it, since one pair of dice
+  served the whole table and belongs to no seat's income.
 - **Result**, broken into what scored. The five things that do (R-11.3),
   each as how many were held with what they were worth in brackets, so the
   bracketed figures add across to the total: a settlement one, a city two, each
@@ -1671,7 +1690,7 @@ is paired with an effect size.
   game in order and reading the pool either side of this one: a rating is a
   function of everything before it, so what a result did cannot be worked out
   from the result alone.
-- **Dice**, as a chart of what was rolled with the fair-pair expectation marked
+- **Dice**, under Overview, as a chart of what was rolled with the fair-pair expectation marked
   across each bar, over a table of both figures. The chart is a row of that same
   table, so a bar and its column are aligned by the table rather than by a
   number kept in step by hand, and bars and marks share one axis, the tallest of
@@ -1719,18 +1738,18 @@ is paired with an effect size.
   call it one card out and lose both figures. The §10.2 decomposition is not on
   this card: expected production is a counterfactual rather than a card that
   moved, and it belongs with the per-turn view rather than beside a ledger.
-  The ledger closes with two rows that are not card flows and belong to the same
-  hand: the biggest hand ever held, and **turns ended holding more than seven
-  cards**. The discarded row says what a seven cost; this says how long the seat
-  was exposed to it. Discarding nothing all game is careful play or a quiet table,
-  and only the two rows together say which.
-
-  Beneath the ledger, **which cards were thrown away**. The rule takes half a hand
+- **Discards**, under Robber, which cards were thrown away. The rule takes half a hand
   on a seven (R-6.2) and the player picks which half, so a discard is a decision and
   one total cannot show it. The per-seat totals here are the ledger's discarded row
   reached from the other side, which makes the two a check on each other, and the
   composition is the new part: in the demo game the seat with four ore-heavy cities
   threw away fourteen ore.
+
+  Two columns beside them are not card flows and belong to the same hand: the
+  biggest hand ever held, and **turns ended holding more than seven cards**. The
+  discards say what a seven cost; this says how long the seat was exposed to it.
+  Discarding nothing all game is careful play or a quiet table, and only the two
+  together say which. Neither has a total, since neither is a sum.
 - **Production per turn**, as a chart. Solid is what the board paid, dotted in
   the same colour is what the pips through the buildings standing at each roll
   owed at fair odds, and both are running totals, so each line only climbs and
@@ -1791,15 +1810,14 @@ is paired with an effect size.
   total off them, which is also why the two cannot drift.
 
   The bracketed figure is called **expected**, not owed, everywhere it is shown.
-- **Militia**, as a sankey: thieves down the left, victims down the right, a
+- **Robberies**, as a sankey: thieves down the left, victims down the right, a
   ribbon between each pair as thick as the cards that moved along it. Laid out
   on the server like everything else here, since every position is a fraction of
-  a total known the moment the game ends. The cards themselves are in the ledger
-  above; this is who took them from whom, which a per-player column cannot say.
+  a total known the moment the game ends. The cards themselves are in the
+  Production ledger; this is who took them from whom, which a per-player column cannot say.
   With it, the robber's own counts: times moved, and robberies that found an
   empty hand.
-
-  Then **the robber as a blockade rather than as a thief**, which is its quieter
+- **Blockades**, the robber as a blockade rather than as a thief, which is its quieter
   and often larger job: turns each seat ended with the piece sitting on a hex they
   had built on, that as a share of the game, and what it cost in cards, taken from
   the deviation card so the two cannot disagree about the same robber. A robber
@@ -1809,26 +1827,25 @@ is paired with an effect size.
   wheat 8" is a thing somebody remembers and "hex 11" is not. In the demo game the
   winner was blockaded for fifty-five percent of the turns, the most of anybody,
   and won anyway.
-- **Trades**, as a chord: every party round a circle, each arc as long as their
+- **Who traded with whom**, as a chord: every party round a circle, each arc as long as their
   trades, and **one ribbon per trade** rather than one per pair, so a thick band
   is a run of deals you can count rather than a number you have to hover to
   read. Each ribbon carries the trade it is: which turn, who gave what and took
-  what, and against which counter. The circle and its table sit side by side
-  while there is width for them, so the card is not a drawing floating in a
-  field of nothing. The bank and the ports are parties too, since a trade with the
+  what, and against which counter. The circle is held to
+  a width, because its height follows and at the full column it was taller than
+  the pane and never seen whole. The bank and the ports are parties too, since a trade with the
   supply is still a trade and leaving it out would draw a market smaller than
   the one played. A chord rather than a sankey because trading is symmetric:
   there is no side a trade goes from, and drawing one would invent a direction
   the game does not have. Which counter a supply trade used is read off the
   price rather than off the ports a seat owns: four cards for one is the bank,
-  three or two is a port. Beneath it, the counts, where a completed trade is
+  three or two is a port. The counts are in Offers, where a completed trade is
   counted for both sides so that column totals to twice the trades; the circle
   counts each one once.
-
-  And beneath that, **what the trading was worth** rather than how much of it
+- **Trade balance**, what the trading was worth rather than how much of it
   there was: cards given, cards taken, the difference, the price in cards handed
   over for each card taken back, and net cards handed to the seat that won. The
-  counts above cannot say whether a seat came out of eleven trades ahead, what it
+  counts in Offers cannot say whether a seat came out of eleven trades ahead, what it
   paid, or which seat it spent the game feeding. A deal is recorded once, from the
   offering side, so every figure here is read from both sides or every
   counterparty would look as though it had never traded. The given and taken
@@ -1837,7 +1854,7 @@ is paired with an effect size.
   them out of the game, and the difference is what the table paid the bank and the
   ports for the privilege.
 
-  Last, **what was in the offers** rather than how many there were. Three counts,
+- **Offers**, the counts and then **what was in the offers** rather than how many there were. Three counts,
   offered and withdrawn and turned down, cannot tell a seat nobody would deal with
   from a seat asking two cards for one: different problems, different answers, same
   three counts. So the ask: cards wanted across every offer, cards put up for them,
@@ -1848,7 +1865,7 @@ is paired with an effect size.
   fix described below; on the games played since, the ask is nearer 1.6 and about
   half the offers are taken.
 
-  Last of all, **what the offers were asking for**, resource by resource: cards
+- **What was wanted**, what the offers were asking for, resource by resource: cards
   wanted less cards put up, so positive is a seat trying to buy that card and
   negative a seat trying to sell it. This is the honest answer to a question the
   backlog asked differently. "Who did each seat aim its offers at" cannot be asked
@@ -1872,16 +1889,16 @@ is paired with an effect size.
   was the tell, and nothing but a card showing offers and answers side by side would
   have shown it. Both are fixed, and the games on this server now carry sixty to
   eighty player trades each.
-- **Board**, what this board dealt against what an average one deals. The discs
+- **Land**, what this board dealt against what an average one deals. The discs
   are a fixed set laid on a fixed set of hexes, so the average is not a
   simulation: it is the mean pips of a disc times the hexes a resource has.
   Every disc lands somewhere, so the pips always add to the same total and the
   difference column cancels exactly, which makes the card a pure redistribution
-  and the question it answers "which resource did the deal favour". The same
-  question is then asked of the coast, over the intersections each port kind can
-  be built on.
+  and the question it answers "which resource did the deal favour".
+- **Ports**, the same question asked of the coast, over the intersections each port
+  kind can be built on.
 
-  The coast table's expectation is **not** the same for every port, and that is
+  The table's expectation is **not** the same for every port, and that is
   geometry rather than chance: a port spot touches one or two land hexes
   depending on where it sits, so a port whose two spots reach three hexes is
   expected more pips than one reaching two. The layout is the same on every
@@ -1889,7 +1906,7 @@ is paired with an effect size.
   that out and is the figure to compare ports on, against the board's mean of
   3.2 pips a hex.
 
-  A third table asks **what kind of board this was**, which the pip tables cannot:
+- **Layout**, what kind of board this was, which the pip tables cannot say:
   two boards can owe every resource the same pips and play completely differently if
   one has its ore spread around the island and the other has all of it in a corner.
   Neighbouring hexes making the same resource, against what a random deal of the
@@ -1929,7 +1946,7 @@ is paired with an effect size.
   militia in the demo game waited exactly four, which says the bot plays them the
   moment it may; the two Road Building cards were never played at all and sat in hand
   for a hundred and five turns.
-- **Building**, where each seat's cards went and what stopped them spending more.
+- **What was built**, where each seat's cards went and what stopped them spending more.
   The ledger says a seat spent forty-six cards on building; roads, settlements,
   cities and development cards are four different decisions, and one number for
   all four says nothing about which game the seat was playing. Counts with the
@@ -1942,7 +1959,7 @@ is paired with an effect size.
   so a blank in the settlements column means a seat that never built beyond its
   opening, which is a strategy and not a gap.
 
-  Two columns are not spending. **Longest chain** is the road network each seat
+  Not everything here is spending. In Roads, **longest chain** is the road network each seat
   finished with, which is what the road tile is contested on and the only thing a
   seat builds that nothing else on the page shows unless they won it; it can fall
   as well as rise, since a settlement built through the middle of a road cuts it in
@@ -1952,7 +1969,7 @@ is paired with an effect size.
   lose a game and an invisible one, since nothing in a result or a ledger leaves a
   mark where a player wanted to build and could not.
 
-  Two tables under it. **What the roads did**, because roads are the one thing on
+- **Roads**, what the roads did, because roads are the one thing on
   the board with no score and no production, so a count of them says nothing at all:
   two seats can build eight each and one of them has opened four places to live
   while the other built into a wall. A road is worth the difference it makes, so the
@@ -1963,7 +1980,7 @@ is paired with an effect size.
   and spent thirteen percent of the game unable to place a settlement, which is the
   same fact told twice.
 
-  And **three walls**, because being stuck is three different problems: a settlement
+  Back in What was built, **three walls**, because being stuck is three different problems: a settlement
   with nowhere legal to stand, a city with no settlement of your own left to
   upgrade, a road with nowhere to go or none left in the box. Able to pay is half of
   each, since a board with nowhere to build costs nothing to a seat that could not
@@ -1989,7 +2006,7 @@ is paired with an effect size.
 
   No totals *row*, though: four openings' pips added together is a number about
   the board rather than about anybody, and drawn as fifty hexes it is a picture
-  of nothing. Biggest hand left this card for the ledger, which is the card
+  of nothing. Biggest hand left this card for Discards, which is the card
   about hands; it was never an opening figure.
 - **Deviation**, what became of each seat's expectation on the way to their hand
   (§10.2). One number for the gap was three causes in a coat: the dice, which
@@ -2067,15 +2084,15 @@ is paired with an effect size.
   same cards a turn and collect them in halves or in threes, and that column is
   which of the two they were doing.
 
-  Beneath the table, **coverage a resource at a time**, which is the builder's
-  version of the question. The column above answers "does a roll pay me anything",
+- **Coverage by resource**, which is the builder's
+  version of the question. Coverage answers "does a roll pay me anything",
   which is what a trader wants to know; a settlement costs a brick, a wood, a wool
   and a wheat, and a seat covered on four numbers that all make wool is not covered
-  for anything it is trying to build. The five do not add to the coverage above and
+  for anything it is trying to build. The five do not add to that coverage and
   are not meant to: one roll can pay two resources and is counted under both. A
   blank is a resource this seat could only ever get by trading for it.
 
-  Below it, the two halves of an economy plotted against each other: how often
+- **Growth**, under Building, the two halves of an economy plotted against each other: how often
   it pays across, how much a roll is worth up, a point a quarter, joined so a
   seat is a path with a direction rather than a dot. The direction is the whole
   point. Up and to the right is an engine getting bigger *and* broader, which is
