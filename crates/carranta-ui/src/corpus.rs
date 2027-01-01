@@ -28,7 +28,7 @@ use std::fmt::Write as _;
 use carranta_analytics::corpus::{ActorRow, Config, Corpus, Who, has_human};
 use carranta_core::state::MAX_PLAYERS;
 
-use crate::analysis::{player_number, to_log_as};
+use crate::analysis::{player_number, rated, to_log_as};
 use crate::people::Aliases;
 use crate::report::{CSS, ICON};
 use crate::store::Saved;
@@ -46,9 +46,8 @@ struct Section {
 
 /// The page, from every saved game.
 ///
-/// Order of `history` does not matter to the numbers; the one thing it decides
-/// is which spelling of a person's name wins, and the caller passes oldest
-/// first so the latest one does.
+/// `history` comes oldest first. Skill depends on the order games were played
+/// in, and the latest spelling of a person's name is the one that wins.
 pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> String {
     let mut sections: Vec<Section> = Vec::new();
     let mut names: HashMap<u64, String> = HashMap::new();
@@ -88,6 +87,11 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         // sizes are the corpus questions, and the per-game p-value already
         // has a home on the game's own report.
         section.corpus.add(&log, 0);
+        // The report's own rule for which games with people count. Self-play
+        // has nobody to walk out, so any game somebody won will do.
+        if !people || rated(saved) {
+            section.corpus.rate(&log);
+        }
     }
 
     let newest = sections.iter().map(|s| s.config.rules_version).max();
@@ -219,13 +223,7 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
                 "Seats",
                 &sections.iter().map(seats_block).collect::<String>(),
             ),
-            (
-                "Players",
-                &sections
-                    .iter()
-                    .map(|s| actors_block(s, &names))
-                    .collect::<String>(),
-            ),
+            ("Players", &players_pane(&sections, &names)),
             (
                 "Turns",
                 &sections.iter().map(turns_block).collect::<String>(),
@@ -317,8 +315,32 @@ fn seats_block(s: &Section) -> String {
     block(&section_title(s), seats(&s.corpus))
 }
 
-fn actors_block(s: &Section, names: &HashMap<u64, String>) -> String {
-    block(&section_title(s), actors(&s.corpus, names))
+/// The players twice over, by games and by skill, and the switch between.
+///
+/// One switch for the whole pane, so every configuration reads the same way
+/// round. The stylesheet shows the view whose radio is picked.
+fn players_pane(sections: &[Section], names: &HashMap<u64, String>) -> String {
+    let view = |table: fn(&Corpus, &HashMap<u64, String>) -> String| {
+        sections
+            .iter()
+            .map(|s| block(&section_title(s), table(&s.corpus, names)))
+            .collect::<String>()
+    };
+    format!(
+        "<div class=\"modes\">\
+         <input type=\"radio\" name=\"order\" id=\"orderGames\" checked>\
+         <label for=\"orderGames\">by games played</label>\
+         <input type=\"radio\" name=\"order\" id=\"orderSkill\">\
+         <label for=\"orderSkill\">by skill</label></div>\
+         <div class=\"views\"><div class=\"view\">{}</div>\
+         <div class=\"view\"><p class=\"blurb\">Players get a place after \
+         {MIN_RATED} rated games. From then on, playing more doesn’t raise \
+         anybody by itself. <a style=\"color:var(--primary);\
+         text-underline-offset:.15em\" href=\"/blog/how-we-rank-players\">\
+         How we rank players</a></p>{}</div></div>",
+        view(actors),
+        view(by_skill),
+    )
 }
 
 fn turns_block(s: &Section) -> String {
@@ -403,6 +425,73 @@ fn actors(c: &Corpus, names: &HashMap<u64, String>) -> String {
                 .map(|r| format!("{r:+.2}"))
                 .unwrap_or_else(|| "·".to_string()),
         );
+    }
+    b.push_str(TABLE_CLOSE);
+    b
+}
+
+/// Rated games before a player gets a place in the skill order.
+const MIN_RATED: u32 = 10;
+
+/// The same players by estimated skill, and by nothing else once they have
+/// played enough: the cautious rating a game's report shows climbs with every
+/// game, so ordering on it would go on favouring whoever plays most.
+fn by_skill(c: &Corpus, names: &HashMap<u64, String>) -> String {
+    let (mut placed, waiting): (Vec<ActorRow>, Vec<ActorRow>) = c
+        .actor_rows()
+        .into_iter()
+        .partition(|r| r.rated >= MIN_RATED);
+    if placed.is_empty() && waiting.is_empty() {
+        return String::new();
+    }
+    placed.sort_by(|a, b| {
+        b.rating
+            .mu
+            .total_cmp(&a.rating.mu)
+            .then_with(|| a.who.cmp(&b.who))
+    });
+
+    let mut b = String::from(TABLE_OPEN);
+    b.push_str(
+        "<thead><tr><th>player</th><th>place</th>\
+         <th title=\"Games somebody won, with more than one player at the \
+         table and at least one person still there at the end if any sat \
+         down.\">rated games</th>\
+         <th title=\"Our best guess at how well they play. Everybody starts \
+         at 25.\">skill</th>\
+         <th title=\"How unsure we are of the skill. Everybody starts at \
+         8.3.\">uncertainty</th><th>win rate</th></tr></thead><tbody>",
+    );
+    let line = |b: &mut String, row: &ActorRow, place: String| {
+        let (skill, unsure) = if row.rated == 0 {
+            ("·".to_string(), "·".to_string())
+        } else {
+            (
+                format!("{:.1}", row.rating.mu),
+                format!("{:.1}", row.rating.sigma),
+            )
+        };
+        let _ = write!(
+            b,
+            "<tr><td>{}</td><td>{place}</td><td>{}</td><td>{skill}</td>\
+             <td>{unsure}</td><td>{}</td></tr>",
+            name_of(&row.who, names),
+            row.rated,
+            share(row),
+        );
+    };
+    for (i, row) in placed.iter().enumerate() {
+        line(&mut b, row, (i + 1).to_string());
+    }
+    if !waiting.is_empty() {
+        let _ = write!(
+            b,
+            "<tr><td colspan=\"6\" style=\"color:var(--muted-foreground)\">\
+             Provisional: fewer than {MIN_RATED} rated games</td></tr>",
+        );
+        for row in &waiting {
+            line(&mut b, row, "·".to_string());
+        }
     }
     b.push_str(TABLE_CLOSE);
     b
@@ -670,6 +759,34 @@ mod tests {
         assert!(html.contains("trained@378"), "the champion's row");
         assert!(html.contains("house@1"), "the house rows pooled");
         assert!(html.contains("Egon"), "the person under their name");
+    }
+
+    #[test]
+    fn skill_places_only_players_with_enough_games() {
+        // Ten games for Egon and the bots, one for a latecomer.
+        let mut history: Vec<Saved> = (1..)
+            .map(|seed| played(seed, TradeMode::Full, with_person("Egon")))
+            .filter(|g| g.winner.is_some())
+            .take(10)
+            .collect();
+        let mut late = history[0].clone();
+        late.setup.chairs[0] = Chair::person("louis000000000000", "Louis");
+        late.setup.chairs[2] = Chair::bot();
+        history.push(late);
+
+        let html = page(&history, &NoAliases, &nobody_who());
+        let skill = &html[html.find("by skill</label>").expect("the switch")..];
+        let skill = &skill[skill.find(">uncertainty</th>").expect("the table")..];
+        let (placed, waiting) = skill.split_once("Provisional").expect("both groups");
+        assert!(placed.contains("Egon") && placed.contains("trained@378"));
+        assert!(!placed.contains("Louis"));
+        assert!(waiting.contains("<td>Louis</td><td>·</td><td>1</td>"));
+
+        // A game everybody walked out of moves nobody.
+        let mut left = history[0].clone();
+        left.setup.chairs[0].left = true;
+        let html = page(&[left], &NoAliases, &nobody_who());
+        assert!(html.contains("<td>Egon</td><td>·</td><td>0</td><td>·</td>"));
     }
 
     #[test]
