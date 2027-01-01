@@ -1583,7 +1583,7 @@ own. That is why Time keeps both its tables and Robber has three reports.
 
 | Category | Reports |
 |---|---|
-| Summary | Overview, Result, Ratings, Time |
+| Summary | Overview, Result, Ratings, Time, Dice |
 | Board | Land, Ports, Layout, Opening, Coverage, Coverage by resource |
 | Income | Production, Per turn, By stage, Expected vs actual |
 | Building | Engine, Growth, What was built, Roads, Development cards |
@@ -1592,8 +1592,7 @@ own. That is why Time keeps both its tables and Robber has three reports.
 
 - **Overview**, what was played: players, market, seed, turns and actions, as a
   table like every other report's. It has no title of its own, because the
-  masthead already names the game. The dice sit under it, since one pair of dice
-  served the whole table and belongs to no seat's income.
+  masthead already names the game.
 - **Result**, broken into what scored. The five things that do (R-11.3),
   each as how many were held with what they were worth in brackets, so the
   bracketed figures add across to the total: a settlement one, a city two, each
@@ -1690,7 +1689,8 @@ own. That is why Time keeps both its tables and Robber has three reports.
   game in order and reading the pool either side of this one: a rating is a
   function of everything before it, so what a result did cannot be worked out
   from the result alone.
-- **Dice**, under Overview, as a chart of what was rolled with the fair-pair expectation marked
+- **Dice**, under Summary rather than Income, since one pair of dice served the
+  whole table: a chart of what was rolled with the fair-pair expectation marked
   across each bar, over a table of both figures. The chart is a row of that same
   table, so a bar and its column are aligned by the table rather than by a
   number kept in step by hand, and bars and marks share one axis, the tallest of
