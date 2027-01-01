@@ -3629,7 +3629,7 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     for (cat, _, reports) in TABS {
         let _ = write!(
             extra,
-            "#{cat}:checked ~ .tabs label[for=\"{cat}\"] {{ \
+            "#{cat}:checked ~ .topRow label[for=\"{cat}\"] {{ \
              background: var(--primary); color: var(--primary-foreground); }}\
              #{cat}:checked ~ .sub{sub} {{ display: flex; }}\n",
             sub = &cat[3..],
@@ -3657,12 +3657,12 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     );
 
     // ---- the header: which game, and what happened in it --------------------
-    let board = format!("/{}/", esc(&saved.id));
     out.push_str(&masthead_as(
         &format!("game {}", esc(&saved.id)),
-        // One link: the board this report is about. New game lives on every
-        // page's pills already, and a report is not a place to start one from.
-        &[(board.as_str(), "Board")],
+        // The board this report is about is a button beside the tabs. New game
+        // lives on every page's pills already, and a report is not a place to
+        // start one from.
+        &[],
         "",
         viewer,
     ));
@@ -4726,11 +4726,16 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
             out.push_str(&pick(cat, id, on));
         }
     }
-    out.push_str("<nav class=\"tabs\">");
+    out.push_str("<div class=\"topRow\"><nav class=\"tabs\">");
     for (cat, label, _) in TABS {
         let _ = write!(out, "<label for=\"{cat}\">{label}</label>");
     }
-    out.push_str("</nav>");
+    // "View board", since one of the tabs beside it is Board.
+    let _ = write!(
+        out,
+        "</nav><a class=\"go quiet\" href=\"/{}/\">View board</a></div>",
+        esc(&saved.id)
+    );
     for (cat, _, reports) in TABS {
         let _ = write!(out, "<nav class=\"subs sub{}\">", &cat[3..]);
         for (id, label) in reports {
@@ -4960,6 +4965,13 @@ main:has(.deck) { max-width: none; width: 100%; flex: 1;
 .tabs label { font: 600 14px Figtree, system-ui, sans-serif; cursor: pointer;
               color: var(--muted-foreground); padding: .45em 1em;
               border-radius: var(--radius-md); }
+/* The tabs and, at the far end of their row, a way out of the page. Where the
+   two do not fit side by side the button goes above, so that nothing comes
+   between a category and its reports. */
+.topRow { display: flex; flex-wrap: wrap-reverse; align-items: center; gap: .6rem;
+          margin-bottom: .6rem; }
+.topRow .tabs { margin-bottom: 0; }
+.topRow .go { font-size: 14px; margin-left: auto; }
 .subs { display: none; flex-wrap: wrap; gap: 0 1.5em; padding: 0 .4em;
         border-bottom: 1px solid var(--border); margin-bottom: .4rem; }
 .subs label { font: 600 14px Figtree, system-ui, sans-serif; cursor: pointer;
@@ -5599,7 +5611,8 @@ mod tests {
         for name in ["Egon", "Ada", "Bram", "Ines"] {
             assert!(html.contains(name), "{name} is on the page");
         }
-        assert!(html.contains(&format!("/{}/", history[1].id)));
+        assert!(html.contains(&format!("href=\"/{}/\">View board</a>", history[1].id)));
+        assert!(!html.contains("headLink\""), "and not in the navigation");
         // The result table is a decomposition of the score, so it names the
         // five things that score and not the things that do not.
         assert!(html.contains("victory points"));

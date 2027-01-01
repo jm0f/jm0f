@@ -1581,6 +1581,10 @@ where that means scrolling, since splitting them would have a reader flipping
 between tabs to compare; a table that answers another question gets a tab of its
 own. That is why Time keeps both its tables and Robber has three reports.
 
+**View board** is a button at the right end of the category row rather than a link
+in the navigation: it leads to this game, and the navigation is for the whole
+site. On a phone it sits above the row.
+
 | Category | Reports |
 |---|---|
 | Summary | Overview, Result, Ratings, Time, Dice |
