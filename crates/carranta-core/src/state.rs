@@ -25,8 +25,7 @@ pub const WINNING_VP: u32 = 10;
 /// it was played under and is replayed by it: see [`State::new_under`].
 ///
 /// 2: the dice reset at the turn boundary, so a militia played before the roll
-/// no longer skips the roll, and with it the table's production. Revision 1
-/// games where that fired do not replay.
+/// no longer skips the roll, and with it the table's production.
 ///
 /// 3: a turn that begins with ten points is won there and then (R-11.1), where
 /// it used to wait for the player's next build or card; any development card

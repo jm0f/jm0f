@@ -16,7 +16,7 @@ use carranta_core::state::MAX_PLAYERS;
 
 use carranta_core::state::PORT_KINDS;
 
-use crate::analysis::{seat_names, Study, Trades};
+use crate::analysis::{Study, Trades, seat_names};
 use crate::store::Saved;
 
 const RESOURCE_NAMES: [&str; 5] = ["brick", "wood", "wool", "wheat", "ore"];
@@ -95,8 +95,7 @@ fn row(cells: &[String], head: bool) -> String {
 /// every browser takes an inline SVG for a tab icon, and Safari showed a grey
 /// letter in its place. The server answers all three, `/favicon.ico` also for
 /// the pages with no markup to say so.
-pub(crate) const ICON: &str =
-    "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"16x16 32x32 48x48\">\
+pub(crate) const ICON: &str = "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"16x16 32x32 48x48\">\
      <link rel=\"icon\" type=\"image/png\" sizes=\"192x192\" href=\"/icon-192.png\">\
      <link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">";
 
@@ -5392,7 +5391,7 @@ mod tests {
     }
     use crate::analysis::study;
     use crate::game::Session;
-    use crate::store::{game_id, Chair, Setup};
+    use crate::store::{Chair, Setup, game_id};
     use carranta_core::state::TradeMode;
 
     /// One person and three bots, which is what a solo table is written down as.
