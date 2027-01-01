@@ -167,7 +167,7 @@ Building costs, a working set, not yet balance-tested (§12.1):
 | R-9.2 | Development cards do **not** count toward hand size when a 7 is rolled, and cannot be stolen by the robber. |
 | R-9.3 | A player may play **at most 1** development card per turn, placing it **face up** in their player area. |
 | R-9.4 | A development card may not be played on the turn it was bought. |
-| R-9.5 | A development card may be played at any time during the Action phase, including in the middle of trading. **Before the roll, only the Militia may be played**, and doing so consumes the turn's single card play. It is the one card whose timing changes anything: moving the robber before production decides which hexes pay this turn. Invention, Monopoly and Road Building do the same thing on either side of the dice, so they wait for the Action phase. |
+| R-9.5 | A development card may be played at any time during the turn: before the roll, or in the Action phase, including in the middle of trading. Up to rules revision 2 only the Militia could be played before the roll. Our bots still hold the other cards until after it: bot 1798, offered them early, won 41% where even is 50%, having never trained with the choice. |
 | R-9.6 | Development cards may not be traded or given away, and never go back into the supply. |
 
 **Card effects**
@@ -199,7 +199,7 @@ Building costs, a working set, not yet balance-tested (§12.1):
 
 | ID | Rule |
 |---|---|
-| R-11.1 | If a player has 10 or more VPs at any point **during their own turn**, the game ends immediately and they win. A player can never win during another player's turn. |
+| R-11.1 | If a player has 10 or more VPs at any point **during their own turn**, the game ends immediately and they win. A player can never win during another player's turn. Ten points reached during another player's turn, by Longest Road changing hands, win as the player's own turn begins, before the roll; until then another player may win first. |
 | R-11.2 | To claim victory, the player turns over any number of Victory Point cards, including ones built that turn, to demonstrate reaching 10 VPs. |
 | R-11.3 | VP tally components: settlements (1 each), cities (2 each), Longest Road tile (2), Largest Militia tile (2), VP cards (1 each), roads (0), Militia played (0 in themselves). |
 | R-11.4 | Victory is immediate and cannot be declined or deferred. If the winning player does not notice, the other players should tell them, a won game cannot be taken back. |
@@ -213,7 +213,7 @@ Building costs, a working set, not yet balance-tested (§12.1):
 | # | Item | Qty | Detail |
 |---|---|---|---|
 | M-01 | Sea frame pieces | 6 | Puzzle-piece ends with matching numbers; carry the ports |
-| M-02 | Ports (printed on frame) | 9 *(to author. ART-1)* | 4× 3:1 generic; 5× 2:1 (one each: brick, wood, wool, wheat, ore). A working default, not a balanced design |
+| M-02 | Ports (printed on frame) | 9 *(to author. ART-1)* | 4× 3:1 generic; 5× 2:1 (one each: brick, wood, wool, wheat, ore). Nine fixed places; which port stands at each is shuffled per game (R-3.1, rules revision 3) |
 | M-03 | Terrain hexes | 19 | 4× forest, 4× pasture, 4× fields, 3× hills, 3× mountains, 1× desert |
 | M-04 | Number discs | 18 | 1×2, 2×3, 2×4, 2×5, 2×6, 2×8, 2×9, 2×10, 2×11, 1×12. 6 and 8 printed in red. Backs lettered A–R for the random setup |
 | M-05 | Robber | 1 | Grey/neutral figure |
@@ -341,7 +341,7 @@ SETUP_ROUND_1  → (per player: place settlement → place road)        [R-3.7]
 SETUP_ROUND_2  → (reverse order: place settlement → place road
                   → collect starting resources)                     [R-3.8, R-3.10]
       ↓
-PRE_ROLL       → optional PLAY_MILITIA (no other card)              [R-5.1, R-9.5]
+PRE_ROLL       → optional PLAY_DEV_CARD                             [R-5.1, R-9.5]
       ↓ ROLL_DICE
    roll == 7 ?
       ├─ yes → DISCARD_PENDING (all players with >7 cards)          [R-6.2]
@@ -1152,7 +1152,7 @@ The independence checks earn their place: a test asserts that a *sorted* roll se
 
 Two things the implementation deviates on, both recorded in code:
 
-- **Ties in the rating update behave oddly.** With four equal players a shared second place pays both tied players *less* than the average of second and third, and changes what fourth place loses even though fourth finished fourth either way. Total μ is conserved, so it is a redistribution question rather than a leak, and it appears to follow from the published tie-averaging convention rather than from a transcription error. It matters little today, only the active player can win (R-11.1), so the top position is never shared, but **A-1 should be cross-checked against a reference implementation before rated play carries stakes.**
+- **Ties in the rating update behave oddly.** With four equal players a shared second place pays both tied players *less* than the average of second and third, and changes what fourth place loses even though fourth finished fourth either way. Total μ is conserved, so it is a redistribution question rather than a leak, and it follows from the published tie-averaging convention: cross-checked against OpenSkill 6.0.0 over 28,800 games, no rating differed by more than rounding. It matters little, since only the active player can win (R-11.1) and the top position is never shared.
 - **Ratings are our implementation of the Weng–Lin update, property-tested rather than cross-validated.** Order monotonicity, σ that only shrinks, symmetry under a full tie, μ conservation under equal uncertainty, and convergence onto a known true ordering all hold. That is the honest limit of the assurance.
 
 **Cost:** a full analysis, dice, production, descriptives, rating, is ~200 µs per game against ~7 600 µs to play one. Recomputing every metric over a million-game corpus is a few minutes on one core, which is what makes H-7's "derived events are a materialized view" a practical stance rather than an aspiration.
@@ -1200,7 +1200,7 @@ Four design assets are referenced by the rules but not yet specified. They are *
 
 | ID | Asset | Needed for | Default if undesigned |
 |---|---|---|---|
-| ART-1 | **Port distribution and placement**: how many 3:1 and 2:1 ports, which resource each 2:1 serves, and which intersection pairs carry them | Both setup modes | **Arrangement built**: 4× 3:1 and 5× 2:1 (one per resource), each on an adjacent pair of coastal intersections, with a generic between every two specific ports. Placement is the most even one available: the coast bunches at the island's six corners, so spacing counted in intersections is uneven to look at, and the arrangement chosen is the one an exhaustive search finds tightest by angle (a 10° spread between widest and narrowest, which 9 ports on a six-cornered coast cannot beat). Which resource each 2:1 serves relative to the terrain under it is still open |
+| ART-1 | **Port distribution and placement**: how many 3:1 and 2:1 ports, which resource each 2:1 serves, and which intersection pairs carry them | Both setup modes | **Places built, ports shuffled over them since rules revision 3**: 4× 3:1 and 5× 2:1 (one per resource), each on an adjacent pair of coastal intersections, with a generic between every two specific ports. Placement is the most even one available: the coast bunches at the island's six corners, so spacing counted in intersections is uneven to look at, and the arrangement chosen is the one an exhaustive search finds tightest by angle (a 10° spread between widest and narrowest, which 9 ports on a six-cornered coast cannot beat). Which resource each 2:1 serves relative to the terrain under it is still open |
 | ART-2 | **Number-disc placement order** for Random Setup, the traversal that R-3.3 walks | Random Setup | **Built.** The path spirals in: the coast counterclockwise from a corner, then the inner ring, then the middle. A connected walk, every step landing on a hex touching the one before. The starting corner is drawn at random from the six, which is the only variety the placement has once the sequence is fixed. The eighteen disc values are content rather than rule (`DISCS` in `state.rs`), ordered so that following the path keeps the 6s and 8s apart; the desert can still shift everything after it, which is what D-6's check is for |
 | ART-3 | **Beginner Setup board layout**: terrain and number for each of the 19 positions | Beginner Setup |, (mode unavailable until designed) |
 | ART-4 | **Beginner Setup starting pieces**: the 8 settlement and 8 road positions, and which settlement is each player's "second" | Beginner Setup |, (mode unavailable until designed) |
@@ -1354,7 +1354,7 @@ Items struck through are **built**; see `engine-performance.md` for what each wa
 
 27. ~~Expected-production engine (§10.2).~~ Four-way decomposition, asserted as an identity to 1e-9.
 28. ~~Dice as an empirical percentile, with the pooled audit separate.~~ The engine's own dice clear the audit on 115 595 rolls.
-29. ~~Rating (A-1…A-5).~~ With the caveat in §10.7: not cross-checked against a reference implementation, and its tie handling is counterintuitive and pinned but unresolved.
+29. ~~Rating (A-1…A-5).~~ Cross-checked against OpenSkill (§10.7); its tie handling is counterintuitive, but as published.
 30. Encode the §10.6 pitfalls as constraints in the analytics layer, mandatory config filters are enforced by `Corpus::accepts`, but explicit per-turn *n* and the no-i.i.d.-pooling rule are documented rather than enforced.
 
 **Decision register:** seven rules decisions (§12.1), nine data decisions (§7.1), nineteen platform decisions (§8.1), six bot decisions (§9.1), fourteen evolution decisions (§9.5), five rating decisions (§10.5), 60 in total.

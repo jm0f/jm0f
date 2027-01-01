@@ -121,6 +121,7 @@ impl ModelPolicy {
 impl Policy for ModelPolicy {
     fn choose(&mut self, state: &State, legal: &[Action]) -> Action {
         let me = state.decider() as usize;
+        let legal = &*carranta_bot::after_the_roll(state, legal);
         let menu = match menu::decide(&veil(state, me), me, legal) {
             Decision::Forced(a) => {
                 self.calls.forced += 1;

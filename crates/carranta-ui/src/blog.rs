@@ -18,6 +18,7 @@ use crate::report::{CSS, ICON};
 
 /// Every post, as its address and its file. A new one is a line here.
 const POSTS: &[(&str, &str)] = &[
+    ("the-rules", include_str!("../posts/the-rules.md")),
     ("jev-race", include_str!("../posts/jev-race.md")),
     ("jev-roads", include_str!("../posts/jev-roads.md")),
     (

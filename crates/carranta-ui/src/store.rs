@@ -187,6 +187,9 @@ pub struct Saved {
     pub seats: u8,
     pub seed: u64,
     pub mode: TradeMode,
+    /// The revision of the rules it was played under, which is what it is
+    /// replayed by. Files before version 9 do not say, and were all 2.
+    pub rules: u16,
     /// What the person at this table is called, for the analytics to name them.
     pub name: String,
     /// Which visitor dealt this table, as an opaque key from their cookie.
@@ -291,7 +294,10 @@ pub fn is_game_id(s: &str) -> bool {
 /// a version, and a self-play corpus is exactly where that is the question.
 /// Older files read as the one build there was, with nobody having left, which
 /// is what they meant.
-const VERSION: u32 = 8;
+///
+/// Version 9 adds `rules`, the revision of the rules the game was played
+/// under, since the ports of one seed differ between revisions.
+const VERSION: u32 = 9;
 
 /// Times per `at` line. Forty numbers is a line you can still read.
 const TIMES_PER_LINE: usize = 40;
@@ -471,6 +477,7 @@ pub fn encode(g: &Saved) -> String {
     let _ = writeln!(out, "seats {}", g.seats);
     let _ = writeln!(out, "seed {}", g.seed);
     let _ = writeln!(out, "mode {}", mode_code(g.mode));
+    let _ = writeln!(out, "rules {}", g.rules);
     let _ = writeln!(out, "name {}", g.name);
     // Omitted when there is nobody to name, so a demo game's file says nothing
     // about an owner rather than saying it has an empty one.
@@ -554,6 +561,7 @@ pub fn decode(text: &str) -> Option<Saved> {
         seats: 4,
         seed: 0,
         mode: TradeMode::Full,
+        rules: 2,
         name: String::new(),
         by: String::new(),
         dealt: 0,
@@ -577,6 +585,7 @@ pub fn decode(text: &str) -> Option<Saved> {
             "seats" => g.seats = rest.parse().ok()?,
             "seed" => g.seed = rest.parse().ok()?,
             "mode" => g.mode = mode_of(rest)?,
+            "rules" => g.rules = rest.parse().ok()?,
             "name" => g.name = rest.to_string(),
             "by" => g.by = rest.to_string(),
             "dealt" => g.dealt = rest.parse().ok()?,
@@ -784,6 +793,7 @@ mod tests {
             seats: 4,
             seed: 99,
             mode: TradeMode::Restricted,
+            rules: carranta_core::state::RULES_VERSION,
             name: "Egon".to_string(),
             by: String::new(),
             dealt: 1_755_300_000,
@@ -805,6 +815,7 @@ mod tests {
             seats: 3,
             seed: 7,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: "Egon".to_string(),
             by: "keytest0000000000".to_string(),
             dealt: 9,
@@ -857,6 +868,7 @@ mod tests {
             seats: 4,
             seed: 3,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: "Marta".to_string(),
             by: "keytest0000000000".to_string(),
             dealt: 9,
@@ -932,6 +944,7 @@ mod tests {
             seats: 4,
             seed: 1,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: String::new(),
             by: String::new(),
             dealt: 0,
@@ -968,6 +981,7 @@ mod tests {
             seats: 3,
             seed: 1,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: String::new(),
             by: String::new(),
             dealt: 1,
@@ -989,6 +1003,7 @@ mod tests {
             seats: 4,
             seed: 3,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: String::new(),
             by: String::new(),
             dealt: 0,
@@ -1032,6 +1047,7 @@ mod tests {
             seats: 4,
             seed: 3,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: "Egon".to_string(),
             by: String::new(),
             dealt: 5,
@@ -1070,6 +1086,7 @@ mod tests {
             seats: 4,
             seed: 3,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: String::new(),
             by: String::new(),
             dealt: 0,
@@ -1138,6 +1155,7 @@ mod tests {
                 seats,
                 seed: dealt,
                 mode,
+                rules: carranta_core::state::RULES_VERSION,
                 name: "Egon".to_string(),
                 by: String::new(),
                 dealt: seed,
@@ -1158,12 +1176,55 @@ mod tests {
                 .filter(|e| e.path().extension().is_some_and(|x| x == "tmp"))
                 .count();
             assert_eq!(leftovers, 0, "seed {seed}: no temporary left behind");
-            let session = Session::resume(back.seats, back.seed, back.mode, &back.moves)
-                .expect("and the game replays");
+            let session =
+                Session::resume(back.seats, back.seed, back.mode, back.rules, &back.moves)
+                    .expect("and the game replays");
             let said = |x: &Session| x.log().iter().map(|l| l.text.clone()).collect::<Vec<_>>();
             assert_eq!(said(&session), said(&s), "seed {seed}: the same account");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_game_from_before_the_rules_were_written_down_keeps_its_own() {
+        // Version 8 said nothing about rules, and the ports of its board are
+        // not where this seed puts them now.
+        use crate::game::Session;
+        let (seats, seed, mode) = (4, 31, TradeMode::Full);
+        let mut s = Session::resume(seats, seed, mode, 2, &[]).expect("nothing to refuse");
+        for _ in 0..400 {
+            let v = s.version();
+            if s.choices().is_empty() || s.act(0, v).is_err() {
+                break;
+            }
+        }
+        assert!(s.moves().len() > 50, "a game worth reading");
+        let g = Saved {
+            id: game_id(seed),
+            seats,
+            seed,
+            mode,
+            rules: s.rules(),
+            name: String::new(),
+            by: String::new(),
+            dealt: 1,
+            winner: s.winner(),
+            setup: Setup::default(),
+            moves: s.moves().to_vec(),
+            times: Vec::new(),
+        };
+        let old = encode(&g)
+            .replace(&format!("carranta {VERSION}\n"), "carranta 8\n")
+            .replace("rules 2\n", "");
+        assert!(!old.contains("rules"));
+        let back = decode(&old).expect("version 8 is still read");
+        assert_eq!(back.rules, 2);
+        let again = Session::resume(back.seats, back.seed, back.mode, back.rules, &back.moves)
+            .expect("and replays");
+        assert!(again.state().same_game_as(s.state()));
+        let now = Session::new(seats, seed, mode);
+        assert_eq!(now.rules(), carranta_core::state::RULES_VERSION);
+        assert_ne!(now.state().ports, again.state().ports);
     }
 
     #[test]
@@ -1178,6 +1239,7 @@ mod tests {
                 seats: 4,
                 seed: n,
                 mode: TradeMode::Full,
+                rules: carranta_core::state::RULES_VERSION,
                 name: "Egon".to_string(),
                 by: String::new(),
                 dealt,

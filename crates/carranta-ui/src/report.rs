@@ -186,7 +186,7 @@ fn mast(
     );
     let _ = write!(
         b,
-        "<a{} href=\"/corpus\">Across games</a>",
+        "<a{} href=\"/corpus\">Stats</a>",
         if active == "corpus" {
             " class=\"on\""
         } else {
@@ -5143,6 +5143,7 @@ mod tests {
             seats,
             seed: dealt,
             mode,
+            rules: carranta_core::state::RULES_VERSION,
             name: "Egon".to_string(),
             by: String::new(),
             dealt: seed,

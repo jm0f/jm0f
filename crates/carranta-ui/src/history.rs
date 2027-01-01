@@ -252,6 +252,7 @@ mod tests {
             seats,
             seed: dealt,
             mode,
+            rules: carranta_core::state::RULES_VERSION,
             name: String::new(),
             by: String::new(),
             dealt: seed,

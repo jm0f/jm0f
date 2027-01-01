@@ -327,7 +327,7 @@ pub fn to_log(saved: &Saved) -> Option<Log> {
 /// so a corpus groups a claimed guest's games under the account that claimed
 /// them without a byte of those games having moved.
 pub fn to_log_as(saved: &Saved, who: &dyn Aliases) -> Option<Log> {
-    let state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     let mut rec = Recorder::new(
         game_number(&saved.id),
         saved.seed,
@@ -554,7 +554,7 @@ impl Ledger {
 fn ledger_of(saved: &Saved) -> [Ledger; MAX_PLAYERS] {
     use carranta_core::action::Action;
 
-    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     let seats = state.players as usize;
     let mut out = [Ledger::default(); MAX_PLAYERS];
     for step in &saved.moves {
@@ -772,7 +772,7 @@ fn series_of(saved: &Saved) -> Sampled {
     use carranta_core::action::Action;
     use carranta_core::state::Phase;
 
-    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     let seats = state.players as usize;
     let mut out = Series::default();
     // Coverage and the score are sampled here rather than in replays of their
@@ -1162,7 +1162,7 @@ fn waits_of(saved: &Saved) -> Waits {
     use carranta_core::action::Action;
     use carranta_core::state::{DevCard, Phase};
 
-    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     let seats = state.players as usize;
     let mut out = Waits::default();
     // Drawn and not yet played, per seat and kind: the turns they arrived on.
@@ -1271,7 +1271,7 @@ impl Asks {
 fn asks_of(saved: &Saved) -> Asks {
     use carranta_core::action::Action;
 
-    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     let seats = state.players as usize;
     let mut out = Asks::default();
     for step in &saved.moves {
@@ -1413,7 +1413,7 @@ fn events_of(saved: &Saved) -> Vec<Event> {
     use carranta_core::action::Action;
     use carranta_core::state::Phase;
 
-    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     let mut out = Vec::new();
     let mut turn = 0u32;
     let mut playing = false;
@@ -1785,7 +1785,7 @@ fn trades_of(saved: &Saved) -> Trades {
     use carranta_core::action::Action;
     use carranta_core::state::Phase;
 
-    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     let seats = state.players as usize;
     let mut out = Trades::default();
     let mut turn = 0u32;
@@ -1933,7 +1933,7 @@ fn board_of(saved: &Saved) -> Board {
     use carranta_core::state::DISCS;
     use carranta_core::topology::{HEX_COUNT, hex_vertices};
 
-    let state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     let mut b = Board {
         mean: DISCS.iter().map(|n| f64::from(ways(*n))).sum::<f64>() / DISCS.len() as f64,
         ..Board::default()
@@ -2061,7 +2061,7 @@ fn openings_of(saved: &Saved) -> [Opening; MAX_PLAYERS] {
     use carranta_core::state::{PORT_KINDS, Phase};
     use carranta_core::topology::{HEX_COUNT, hex_vertices};
 
-    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     for step in &saved.moves {
         let Step::Move(action) = *step else { continue };
         if state.apply(action).is_err() {
@@ -2152,7 +2152,7 @@ fn turns_of(saved: &Saved) -> Vec<Turn> {
     use carranta_core::action::Action;
     use carranta_core::state::Phase;
 
-    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode);
+    let mut state = crate::game::Session::opening(saved.seats, saved.seed, saved.mode, saved.rules);
     // Either the clock is whole or there is none: a partial one would attribute
     // real seconds to the wrong turns.
     let timed = saved.times.len() == saved.moves.len();
@@ -2474,6 +2474,7 @@ mod tests {
             seats,
             seed: dealt,
             mode,
+            rules: carranta_core::state::RULES_VERSION,
             name: "Egon".to_string(),
             by: String::new(),
             dealt: seed,
@@ -3016,7 +3017,7 @@ mod tests {
         for seed in 0..10u64 {
             let g = played(seed);
             let s = study(&g, std::slice::from_ref(&g)).expect("it studies");
-            let end = crate::game::Session::replay(g.seats, g.seed, g.mode, &g.moves)
+            let end = crate::game::Session::replay(g.seats, g.seed, g.mode, g.rules, &g.moves)
                 .expect("it replays");
             for seat in 0..s.report.players as usize {
                 let led = s.ledger[seat];

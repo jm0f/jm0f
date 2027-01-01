@@ -22,18 +22,8 @@ pub mod fog;
 
 pub use fog::{Fog, Seen, SeenResolved, Viewer};
 
-/// The rules revision a game was played under (§7.4).
-///
-/// Mandatory on every game rather than nullable: design decisions and options
-/// change actual gameplay, so an aggregate that mixes revisions is comparing
-/// incomparable games.
-///
-/// Revision 2: the dice reset at the turn boundary, so a militia played
-/// before the roll no longer skips the roll, and with it the table's
-/// production, the way stale dice let it from turn two onwards under
-/// revision 1. Revision 1 games where that fired do not replay under the
-/// current engine and are counted out loud wherever they are read.
-pub const RULES_VERSION: u16 = 2;
+/// The rules revision a new game is played under. A log carries its own.
+pub use carranta_core::state::RULES_VERSION;
 
 /// The engine build that produced a game. Bumped when behaviour changes.
 ///
@@ -308,7 +298,7 @@ impl Recorder {
             log: Log {
                 game_id,
                 created: Created {
-                    rules_version: RULES_VERSION,
+                    rules_version: opening.rules,
                     engine_version: ENGINE_VERSION,
                     trade_mode: opening.trade_mode,
                     seed,

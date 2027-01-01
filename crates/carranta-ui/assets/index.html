@@ -1431,7 +1431,7 @@
          signed in and sends a guest home. -->
     <nav class="headTabs">
       <a href="/history">History</a>
-      <a href="/corpus">Across games</a>
+      <a href="/corpus">Stats</a>
       <a href="/blog">Blog</a>
     </nav>
   </div>
@@ -3158,10 +3158,11 @@ function renderHand(v) {
     // hand reads as the interface being broken. The rule has nothing to say
     // about a card that is never played, so the badge stays off those.
     const fresh = scores ? 0 : v.yourFresh[c.i];
-    // Only the militia may be played before the roll (R-9.5). A pile that
+    // A game begun before revision 3 of the rules is finished under the older
+    // ones, where only the militia was played before the roll. A pile that
     // simply refuses to click, with nothing said, is the interface looking
     // broken; the rule is short enough to just state.
-    const early = !scores && c.name !== 'militia' && v.yourTurn
+    const early = v.rules < 3 && !scores && c.name !== 'militia' && v.yourTurn
       && v.phase === 'before the roll';
     // Sentences rather than clauses, because the effect above them already
     // contains a full stop of its own: comma-joining onto it read as one

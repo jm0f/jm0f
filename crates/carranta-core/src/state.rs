@@ -19,6 +19,22 @@ pub const MAX_PLAYERS: usize = 4;
 /// Victory points needed to win (R-1.1).
 pub const WINNING_VP: u32 = 10;
 
+/// The rules revision a new game is played under (§7.4).
+///
+/// Design decisions change actual gameplay, so every game carries the revision
+/// it was played under and is replayed by it: see [`State::new_under`].
+///
+/// 2: the dice reset at the turn boundary, so a militia played before the roll
+/// no longer skips the roll, and with it the table's production. Revision 1
+/// games where that fired do not replay.
+///
+/// 3: a turn that begins with ten points is won there and then (R-11.1), where
+/// it used to wait for the player's next build or card; any development card
+/// may be played before the roll (R-9.5), where only the militia could be; and
+/// the nine ports are shuffled over their places on the coast (R-3.1), where
+/// they never moved.
+pub const RULES_VERSION: u16 = 3;
+
 /// The five resources.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -238,6 +254,9 @@ pub struct State {
     pub longest_road: Option<u8>,
     pub largest_militia: Option<u8>,
 
+    /// The revision of the rules this game is played under.
+    pub rules: u16,
+
     // ---- Turn ----
     pub players: u8,
     pub to_act: u8,
@@ -279,6 +298,14 @@ pub struct State {
 impl State {
     /// A new game with the Random Setup board (R-3), before any placement.
     pub fn new(players: u8, seed: u64) -> Self {
+        Self::new_under(players, seed, RULES_VERSION)
+    }
+
+    /// The same under an earlier revision of the rules, which is how a game
+    /// played before they changed still replays. One seed deals the same
+    /// hexes, numbers and cards under every revision; the ports are what
+    /// differ.
+    pub fn new_under(players: u8, seed: u64, rules: u16) -> Self {
         assert!(
             (3..=MAX_PLAYERS as u8).contains(&players),
             "Carranta is a 3–4 player game"
@@ -365,10 +392,17 @@ impl State {
             rng.shuffle(Stream::DevDeck, &mut dev_deck);
         }
 
+        // Last off the board's stream, so the rest of the board is the one
+        // this seed has always dealt.
+        let mut kinds = PORT_ORDER;
+        if rules >= 3 {
+            rng.shuffle(Stream::Board, &mut kinds);
+        }
+
         State {
             terrain,
             number,
-            ports: default_ports(),
+            ports: ports_of(&kinds),
             robber,
             roads: [0; MAX_PLAYERS],
             settlements: [0; MAX_PLAYERS],
@@ -385,6 +419,7 @@ impl State {
             dev_drawn: 0,
             longest_road: None,
             largest_militia: None,
+            rules,
             players,
             to_act: 0,
             phase: Phase::SetupSettlement { round: 0 },
@@ -781,7 +816,7 @@ pub fn coast_ring() -> Vec<u8> {
     ring
 }
 
-/// The default port layout (ART-1).
+/// Where the ports are, and which is which (ART-1).
 ///
 /// Nine ports, four generic and one per resource. Each occupying **two
 /// adjacent coastal intersections**, which is what a port is: a stretch of
@@ -791,19 +826,28 @@ pub fn coast_ring() -> Vec<u8> {
 ///
 /// That accounts for 18 of the 30 coastal intersections. The remaining 12 are
 /// spread as six single gaps and three double ones, so the ports go round the
-/// whole island rather than crowding one shore. A generic port sits between
-/// every pair of specific ones, so no two 2:1 ports are neighbours.
+/// whole island rather than crowding one shore.
 ///
-/// The *arrangement* is settled; which resource each 2:1 port serves relative
-/// to the terrain under it is a content question that wants playtesting (§11).
-fn default_ports() -> [VertexSet; PORT_KINDS] {
-    // The layout never changes, and `State::new` runs millions of times in a
-    // training session, so it is built once rather than walked per game.
-    static PORTS: std::sync::OnceLock<[VertexSet; PORT_KINDS]> = std::sync::OnceLock::new();
-    *PORTS.get_or_init(build_ports)
+/// The *places* never move. Which port stands at each is `kinds`, in coast
+/// order, and is shuffled for every game (R-3.1).
+fn ports_of(kinds: &[usize; 9]) -> [VertexSet; PORT_KINDS] {
+    // `State::new` runs millions of times in a training session, so the coast
+    // is walked once rather than per game.
+    static PLACES: std::sync::OnceLock<[VertexSet; 9]> = std::sync::OnceLock::new();
+    let places = PLACES.get_or_init(port_places);
+    let mut ports = [0u64; PORT_KINDS];
+    for (&kind, &place) in kinds.iter().zip(places) {
+        ports[kind] |= place;
+    }
+    ports
 }
 
-fn build_ports() -> [VertexSet; PORT_KINDS] {
+/// The ports before they are shuffled, and where they always were up to
+/// revision 2. Index 0 is the generic 3:1; 1..=5 are the 2:1 ports, one per
+/// resource.
+const PORT_ORDER: [usize; 9] = [1, 0, 2, 0, 3, 0, 4, 0, 5];
+
+fn port_places() -> [VertexSet; 9] {
     let ring = coast_ring();
     // Coastal intersections skipped after each port. Six ones and three twos:
     // 9 ports × 2 intersections + 12 skipped = the 30 the coast has, so the
@@ -819,16 +863,12 @@ fn build_ports() -> [VertexSet; PORT_KINDS] {
     // choosing 9 non-overlapping coastal edges finds nothing tighter, because
     // 9 ports do not divide evenly into a six-cornered coast.
     const GAPS: [usize; 9] = [1, 2, 1, 1, 2, 1, 1, 2, 1];
-    // Index 0 is the generic 3:1; 1..=5 are the 2:1 ports, one per resource.
-    const KINDS: [usize; 9] = [1, 0, 2, 0, 3, 0, 4, 0, 5];
-
-    let mut ports = [0u64; PORT_KINDS];
     let mut at = 0;
-    for (i, &kind) in KINDS.iter().enumerate() {
-        ports[kind] |= vertex_bit(ring[at % ring.len()]) | vertex_bit(ring[(at + 1) % ring.len()]);
+    core::array::from_fn(|i| {
+        let here = vertex_bit(ring[at % ring.len()]) | vertex_bit(ring[(at + 1) % ring.len()]);
         at += 2 + GAPS[i];
-    }
-    ports
+        here
+    })
 }
 
 #[cfg(test)]
@@ -1189,6 +1229,25 @@ mod tests {
             max - min < 10.5,
             "ports are lopsided: gaps of {min:.0}°..{max:.0}° ({gaps:?})",
         );
+    }
+
+    #[test]
+    fn the_ports_are_shuffled_and_nothing_else_moves() {
+        let mut ore = [0u32; 54];
+        for seed in 0..900 {
+            let (new, old) = (State::new(4, seed), State::new_under(4, seed, 2));
+            assert_eq!(old.ports, State::new_under(4, 0, 2).ports);
+            assert_eq!(new.terrain, old.terrain);
+            assert_eq!(new.number, old.number);
+            assert_eq!(new.dev_deck, old.dev_deck);
+            let coast = |s: &State| s.ports.iter().fold(0, |m, p| m | p);
+            assert_eq!(coast(&new), coast(&old), "the places never move");
+            let at = new.ports[Resource::Ore as usize + 1].trailing_zeros();
+            ore[at as usize] += 1;
+        }
+        let seen: Vec<u32> = ore.iter().copied().filter(|&n| n > 0).collect();
+        assert_eq!(seen.len(), 9, "the ore port stands everywhere in turn");
+        assert!(seen.iter().all(|n| (60..=145).contains(n)), "{seen:?}");
     }
 
     #[test]

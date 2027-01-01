@@ -133,10 +133,9 @@ you are already looking at. A card bought this turn is marked `new` and cannot
 be played until the next one (R-9.4): the engine refuses it either way, but a
 refusal you cannot see in your own hand reads as the interface being broken.
 
-**Before the roll, only the militia is playable** (R-9.5), and the other piles
-say so rather than simply declining to click. It is the one card whose timing
-changes anything, since moving the robber before production decides which
-hexes pay this turn.
+**Any pile may be played before the roll** (R-9.5). A game begun before rules
+revision 3 is finished under the older rules, where only the militia was, and
+there the other piles say so rather than simply declining to click.
 
 **Every pile's tooltip says what the card does**, in one sentence taken from
 the rule it implements (R-9.7 to R-9.11). The face carries a name and a number,
@@ -150,7 +149,7 @@ tooltip is for: two roads come out as one on a board with room for one
 The sentence is followed by why the pile will or will not click, and there are
 three reasons it will not, told apart so the tooltip never explains a refusal
 that is not the one in force: bought this turn (R-9.4), before the roll and not
-a militia (R-9.5), and a card already played this turn (R-9.3). The third had
+a militia, in a game from before revision 3 (R-9.5), and a card already played this turn (R-9.3). The third had
 nothing on the card to show for it and used to say nothing at all.
 
 **A victory point card is the exception, and is not a card you play.** It

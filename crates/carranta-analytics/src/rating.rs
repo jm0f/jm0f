@@ -23,25 +23,24 @@
 //! This is our implementation of the published update, checked against the
 //! properties the model is supposed to have, order monotonicity, σ that only
 //! shrinks, symmetry under a full tie, conservation under equal uncertainty,
-//! and convergence on a known true ordering. It has *not* been cross-checked
-//! against a reference implementation, which is the honest limit of the
-//! assurance here.
+//! and convergence on a known true ordering. It has also been run beside
+//! OpenSkill 6.0.0 for Python over 28,800 games, 13,313 of them with ties: no
+//! rating differed by more than rounding. `it_agrees_with_openskill` keeps a
+//! few of OpenSkill's own answers.
 //!
-//! # Ties behave oddly, and that is not yet resolved
+//! # Ties behave oddly, as published
 //!
 //! With four equal players, a shared second place pays both tied players
 //! *less* than the average of finishing second and third, and it changes what
 //! fourth place loses, even though fourth finished fourth either way. Total μ
 //! is still conserved, so this is a redistribution question rather than a
 //! leak, and it follows from the tie-averaging convention in the published
-//! update rather than from a transcription error as far as can be told without
-//! a reference to compare against.
+//! update: OpenSkill gives the same numbers.
 //!
 //! It matters little today: only the active player can win (R-11.1), so the
 //! top position is never shared, and ties arise only between non-winners on
 //! equal points. `a_tie_is_not_the_average_of_the_positions_it_spans` pins the
-//! current behaviour so a change is caught. **Worth checking against a
-//! reference implementation before rated play carries any stakes.**
+//! current behaviour so a change is caught.
 
 use std::collections::{HashMap, HashSet};
 
@@ -505,6 +504,44 @@ mod tests {
         // question and not a leak.
         let total: f64 = tied.iter().map(|r| r.mu).sum();
         assert!((total - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn it_agrees_with_openskill() {
+        // Answers of openskill 6.0.0, `PlackettLuce()` as it comes. Its ranks
+        // have to be whole numbers: given floats it ignores ties.
+        type Row = (f64, f64, u32, f64, f64);
+        let prior = 25.0 / 3.0;
+        let games: [&[Row]; 3] = [
+            &[
+                (25.0, prior, 1, 27.795252672501135, 8.263571791259416),
+                (25.0, prior, 2, 24.689416369722096, 8.17961798837266),
+                (25.0, prior, 2, 24.689416369722096, 8.17961798837266),
+                (25.0, prior, 4, 22.825914588054673, 8.17961798837266),
+            ],
+            &[
+                (31.0, 2.0, 3, 30.686164630299643, 1.998993894414232),
+                (27.0, 4.0, 1, 27.937493740443163, 3.9889099099753373),
+                (22.0, 1.5, 3, 21.95814016598116, 1.5016374245726387),
+                (25.0, prior, 2, 27.660130779580765, 7.874437611871888),
+            ],
+            &[
+                (28.0, 3.0, 2, 27.516736075520974, 2.978292314817153),
+                (24.0, 5.0, 2, 23.57259274032488, 4.839249893116044),
+                (26.0, 2.0, 1, 26.283475829387765, 1.9996640007598006),
+            ],
+        ];
+        for game in games {
+            let before: Vec<Rating> = game
+                .iter()
+                .map(|&(mu, sigma, ..)| Rating { mu, sigma })
+                .collect();
+            let ranks: Vec<u32> = game.iter().map(|g| g.2).collect();
+            for (got, want) in Model::default().rate(&before, &ranks).iter().zip(game) {
+                assert!((got.mu - want.3).abs() < 1e-9, "{got:?} {want:?}");
+                assert!((got.sigma - want.4).abs() < 1e-9, "{got:?} {want:?}");
+            }
+        }
     }
 
     #[test]

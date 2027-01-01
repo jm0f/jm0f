@@ -214,6 +214,12 @@ impl State {
             Phase::PreRoll => {
                 out.push(Action::Roll);
                 self.push_dev_plays(p, out);
+                // The roads of a card played before the roll.
+                if self.free_roads > 0 && self.roads_left[p] > 0 {
+                    for e in iter_edges(self.road_spots(p)) {
+                        out.push(Action::BuildRoad(e));
+                    }
+                }
             }
             Phase::Discard => {
                 // One seat at a time, so the stream stays single-agent.
@@ -300,12 +306,9 @@ impl State {
         if self.dev_playable(p, DevCard::Militia) > 0 {
             out.push(Action::PlayMilitia);
         }
-        // Only the militia may be played before the roll (R-9.5). It is the
-        // one card whose timing changes anything: moving the robber before
-        // production decides which hexes pay this turn. The other three do the
-        // same thing on either side of the dice, so offering them early was a
-        // choice with no consequence, sitting in front of every roll.
-        if self.phase == Phase::PreRoll {
+        // Any of them may be played before the roll (R-9.5). Up to revision 2
+        // only the militia could.
+        if self.phase == Phase::PreRoll && self.rules < 3 {
             return;
         }
         if self.dev_playable(p, DevCard::RoadBuilding) > 0 {
@@ -522,7 +525,11 @@ impl State {
                 Ok(())
             }
 
-            (Phase::Action, Action::BuildRoad(e)) => {
+            (Phase::PreRoll, Action::BuildRoad(_)) if self.free_roads == 0 => {
+                Err(Illegal::WrongPhase)
+            }
+
+            (Phase::PreRoll | Phase::Action, Action::BuildRoad(e)) => {
                 if self.roads_left[p] == 0 {
                     return Err(Illegal::NoPieces);
                 }
@@ -610,13 +617,13 @@ impl State {
                 Ok(())
             }
 
-            (Phase::Action, Action::PlayRoadBuilding) => {
+            (Phase::PreRoll | Phase::Action, Action::PlayRoadBuilding) => {
                 self.take_dev(p, DevCard::RoadBuilding)?;
                 self.free_roads = 2;
                 Ok(())
             }
 
-            (Phase::Action, Action::PlayInvention(pick)) => {
+            (Phase::PreRoll | Phase::Action, Action::PlayInvention(pick)) => {
                 self.take_dev(p, DevCard::Invention)?;
                 // Takes as many as remain if a stack runs short (R-7.17).
                 for r in pick {
@@ -628,7 +635,7 @@ impl State {
                 Ok(())
             }
 
-            (Phase::Action, Action::PlayMonopoly(r)) => {
+            (Phase::PreRoll | Phase::Action, Action::PlayMonopoly(r)) => {
                 self.take_dev(p, DevCard::Monopoly)?;
                 for q in 0..self.players as usize {
                     if q == p {
@@ -1131,6 +1138,12 @@ impl State {
         self.dice = [0, 0];
         self.to_act = (self.to_act + 1) % self.players;
         self.phase = Phase::PreRoll;
+        // Ten points reached on somebody else's turn, by a longest road
+        // changing hands, are claimed as one's own begins (R-11.1). Up to
+        // revision 2 they waited for the next thing that checked.
+        if self.rules >= 3 {
+            self.check_victory();
+        }
     }
 
     /// Structural checks that must hold after every action (§5.5).
@@ -1374,56 +1387,94 @@ mod tests {
     }
 
     #[test]
-    fn only_the_militia_may_be_played_before_the_roll() {
+    fn any_card_may_be_played_before_the_roll() {
         // R-9.5. Hold one of everything, bought last turn so nothing is fresh,
         // and ask what is on offer before the dice.
-        let mut s = State::new(3, 9);
-        s.phase = Phase::PreRoll;
-        for card in [
+        let cards = [
             DevCard::Militia,
             DevCard::RoadBuilding,
             DevCard::Monopoly,
             DevCard::Invention,
-        ] {
-            s.dev_held[0][card as usize] = 1;
-            s.dev_fresh[0][card as usize] = 0;
+        ];
+        let others = [
+            Action::PlayRoadBuilding,
+            Action::PlayMonopoly(Resource::Ore),
+            Action::PlayInvention([Resource::Wood, Resource::Ore]),
+        ];
+        for rules in [2, 3] {
+            let mut s = State::new_under(3, 9, rules);
+            s.phase = Phase::PreRoll;
+            for card in cards {
+                s.dev_held[0][card as usize] = 1;
+            }
+            let mut buf = Vec::new();
+            s.legal_into(&mut buf);
+            assert!(buf.contains(&Action::PlayMilitia));
+            for a in others {
+                // Up to revision 2 they waited for the dice, and a game played
+                // then is still read that way.
+                assert_eq!(buf.contains(&a), rules >= 3, "{a:?} under {rules}");
+            }
+            if rules < 3 {
+                continue;
+            }
+            for a in others {
+                let mut t = s;
+                t.apply(a).unwrap();
+                assert_eq!(t.phase, Phase::PreRoll, "the dice are still to come");
+                assert_eq!(t.apply(Action::PlayMilitia), Err(Illegal::AlreadyPlayedDev));
+                t.apply(Action::Roll).unwrap();
+            }
         }
+    }
 
+    #[test]
+    fn roads_of_a_card_played_before_the_roll_are_placed_before_or_after_it() {
+        let mut s = State::new(3, 9);
+        s.phase = Phase::PreRoll;
+        s.settlements[0] = vertex_bit(10);
+        s.hand[0] = [1, 1, 0, 0, 0];
+        let e = iter_edges(s.road_spots(0)).next().unwrap();
+        assert_eq!(s.apply(Action::BuildRoad(e)), Err(Illegal::WrongPhase));
+
+        s.dev_held[0][DevCard::RoadBuilding as usize] = 1;
+        s.apply(Action::PlayRoadBuilding).unwrap();
         let mut buf = Vec::new();
         s.legal_into(&mut buf);
-        assert!(
-            buf.contains(&Action::PlayMilitia),
-            "the militia is the one card the roll's timing matters to"
-        );
-        for a in [
-            Action::PlayRoadBuilding,
-            Action::PlayMonopoly(Resource::Ore),
-            Action::PlayInvention([Resource::Wood, Resource::Ore]),
-        ] {
-            assert!(!buf.contains(&a), "{a:?} was offered before the roll");
-            // Not merely unlisted: refused if asked for directly, or the rule
-            // would hold only for a caller that reads the list first.
-            assert_eq!(
-                s.clone().apply(a),
-                Err(Illegal::WrongPhase),
-                "{a:?} was allowed before the roll"
-            );
-        }
+        assert!(buf.contains(&Action::BuildRoad(e)) && buf.contains(&Action::Roll));
+        s.apply(Action::BuildRoad(e)).unwrap();
+        assert_eq!((s.free_roads, s.phase), (1, Phase::PreRoll));
+        assert_eq!(s.hand[0], [1, 1, 0, 0, 0], "the road was free");
 
-        // All four are back once the dice have been thrown.
-        s.phase = Phase::Action;
-        buf.clear();
-        s.legal_into(&mut buf);
-        for a in [
-            Action::PlayMilitia,
-            Action::PlayRoadBuilding,
-            Action::PlayMonopoly(Resource::Ore),
-            Action::PlayInvention([Resource::Wood, Resource::Ore]),
-        ] {
-            assert!(
-                buf.contains(&a),
-                "{a:?} should be playable in the action phase"
-            );
+        // The second is still owed after the dice, and once both are down the
+        // next one before a roll is refused again.
+        let mut t = s;
+        t.dice = [1, 1];
+        t.phase = Phase::Action;
+        let e = iter_edges(t.road_spots(0)).next().unwrap();
+        t.apply(Action::BuildRoad(e)).unwrap();
+        assert_eq!(t.hand[0], [1, 1, 0, 0, 0]);
+        s.apply(Action::BuildRoad(e)).unwrap();
+        let e = iter_edges(s.road_spots(0)).next().unwrap();
+        assert_eq!(s.apply(Action::BuildRoad(e)), Err(Illegal::WrongPhase));
+    }
+
+    #[test]
+    fn ten_points_from_somebody_elses_turn_win_as_ones_own_begins() {
+        // R-11.1. They do not win on that other turn, nor wait for a build.
+        for rules in [2, 3] {
+            let mut s = State::new_under(3, 9, rules);
+            s.phase = Phase::Action;
+            s.dev_held[1][DevCard::VictoryPoint as usize] = 10;
+            s.dev_held[2][DevCard::VictoryPoint as usize] = 10;
+            assert_eq!(s.phase, Phase::Action);
+            s.apply(Action::EndTurn).unwrap();
+            let want = if rules >= 3 {
+                Phase::GameOver { winner: 1 }
+            } else {
+                Phase::PreRoll
+            };
+            assert_eq!(s.phase, want, "under {rules}");
         }
     }
 
@@ -1614,17 +1665,16 @@ mod tests {
         s.dev_held[1][DevCard::VictoryPoint as usize] = 2;
         assert!(s.victory_points(1) >= WINNING_VP);
 
-        s.apply(Action::EndTurn).unwrap();
+        // Seat 0 goes on playing, and being checked, without ending the game.
+        s.dev_held[0][DevCard::Militia as usize] = 1;
+        s.apply(Action::PlayMilitia).unwrap();
         assert!(
             !matches!(s.phase, Phase::GameOver { .. }),
             "seat 1 cannot win during seat 0's turn (R-11.1)"
         );
-        // On its own turn the win registers.
-        s.to_act = 1;
+        // Its own turn beginning is when the win registers.
         s.phase = Phase::Action;
         s.apply(Action::EndTurn).unwrap();
-        s.to_act = 1;
-        s.check_victory();
         assert_eq!(s.phase, Phase::GameOver { winner: 1 });
     }
 

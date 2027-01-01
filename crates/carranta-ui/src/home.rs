@@ -876,6 +876,7 @@ mod tests {
             seats: 4,
             seed: 1,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: name.to_string(),
             by: String::new(),
             dealt: 0,

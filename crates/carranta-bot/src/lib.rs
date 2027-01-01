@@ -56,6 +56,27 @@ pub trait Policy {
     }
 }
 
+/// The moves a bot considers: all of them, except that before the roll it holds
+/// every card but the militia until after it.
+///
+/// The rules let any card be played first (R-9.5). Our bots were built and
+/// trained when they did not, and bot 1798, offered the choice, makes it badly:
+/// two seats with it won 41% of 126 games against two without, where even is
+/// 50%. Waiting is always allowed, so they wait, and play as they were measured.
+pub fn after_the_roll<'a>(state: &State, legal: &'a [Action]) -> std::borrow::Cow<'a, [Action]> {
+    let early = |a: &Action| {
+        matches!(
+            a,
+            Action::PlayRoadBuilding | Action::PlayInvention(_) | Action::PlayMonopoly(_)
+        )
+    };
+    if state.phase == Phase::PreRoll && legal.iter().any(early) {
+        legal.iter().copied().filter(|a| !early(a)).collect()
+    } else {
+        legal.into()
+    }
+}
+
 /// Feature weights. Integers, not floats: this bot is a measuring stick, and
 /// float results can differ across platforms in ways that would quietly
 /// invalidate a benchmark.
@@ -495,6 +516,7 @@ impl Policy for Heuristic {
 
     fn choose(&mut self, state: &State, legal: &[Action]) -> Action {
         debug_assert!(!legal.is_empty());
+        let legal = &*after_the_roll(state, legal);
         // A discard is decided by the seat that owes it, not the seat to act.
         let me = state.decider() as usize;
 
@@ -736,6 +758,29 @@ pub fn final_scores(state: &State) -> [u32; MAX_PLAYERS] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bot_holds_its_cards_until_after_the_roll() {
+        use carranta_core::state::DevCard;
+        let mut s = State::new(4, 9);
+        s.phase = Phase::PreRoll;
+        for card in [DevCard::RoadBuilding, DevCard::Monopoly, DevCard::Militia] {
+            s.dev_held[0][card as usize] = 1;
+        }
+        s.settlements[0] = 1 << 10;
+        let mut legal = Vec::new();
+        s.legal_into(&mut legal);
+        assert!(
+            legal.contains(&Action::PlayRoadBuilding),
+            "the rules let it"
+        );
+        let held = after_the_roll(&s, &legal);
+        assert_eq!(*held, [Action::Roll, Action::PlayMilitia]);
+        // Once the dice are down nothing is held back.
+        s.phase = Phase::Action;
+        s.legal_into(&mut legal);
+        assert_eq!(*after_the_roll(&s, &legal), legal);
+    }
 
     #[test]
     fn beats_random_almost_always() {

@@ -386,6 +386,7 @@ fn render_room(
     // dock asks before it shows you where to build, and a placement the rules
     // will not let you leave has nothing to ask about.
     j.int("freeRoads", v.free_roads as i64);
+    j.int("rules", i64::from(session.rules()));
     j.ints("dice", v.dice.iter().map(|&n| n as i64));
     // The clock is read from the server rather than kept by the page, so a
     // reload shows how long the game has actually been going. A timed game

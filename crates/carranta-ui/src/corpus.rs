@@ -49,7 +49,6 @@ struct Section {
 pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> String {
     let mut sections: Vec<Section> = Vec::new();
     let mut names: HashMap<u64, String> = HashMap::new();
-    let mut unreadable = 0usize;
 
     for saved in history {
         // The name a person's row will carry, from the chair they sat in.
@@ -61,10 +60,8 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
             }
         }
         let Some(log) = to_log_as(saved, who) else {
-            // A file this build cannot replay is not silently a smaller
-            // corpus: it is counted and said, because a number computed over
-            // "most of the games" has to say so to be honest.
-            unreadable += 1;
+            // A file this build cannot replay, from under older rules, is left
+            // out. The page used to count them, which told its reader nothing.
             continue;
         };
         let config = Config::of(&log);
@@ -86,9 +83,7 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         // No Monte Carlo per game here: the pooled audit and the effect
         // sizes are the corpus questions, and the per-game p-value already
         // has a home on the game's own report.
-        if !section.corpus.add(&log, 0) {
-            unreadable += 1;
-        }
+        section.corpus.add(&log, 0);
     }
 
     // People first, because those sections are the small ones this page
@@ -163,10 +158,10 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         b,
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <title>Across games · Carranta</title>{ICON}\
+         <title>Stats · Carranta</title>{ICON}\
          <style>{CSS}{extra}</style></head><body>\
          {head}<main>",
-        head = crate::report::masthead_as("across games", &[], "corpus", viewer),
+        head = crate::report::masthead_as("stats", &[], "corpus", viewer),
     );
 
     b.push_str("<div class=\"deck\">");
@@ -230,15 +225,6 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         ] {
             let _ = write!(b, "<div class=\"pane pane{pane}\">{body}</div>");
         }
-    }
-    if unreadable > 0 {
-        let _ = write!(
-            b,
-            "<p class=\"blurb\">{unreadable} saved \
-             {} this build could not replay {} left out of every number above.</p>",
-            plural(unreadable, "game", "games"),
-            if unreadable == 1 { "is" } else { "are" },
-        );
     }
     b.push_str("</div></main></body></html>");
     b
@@ -334,12 +320,19 @@ fn dice_block(s: &Section) -> String {
     block(&section_title(s), audit(&s.corpus))
 }
 
-/// A configuration's full name, over its block in every pane.
+/// A configuration's full name, over its block in every pane, as HTML.
+///
+/// The rules are a link to the post that spells them out, since a version
+/// number tells a reader nothing.
 fn section_title(s: &Section) -> String {
     format!(
-        "{:?} market · rules v{} · {}",
+        "{:?} market · <a style=\"color:var(--primary);text-underline-offset:.15em\" href=\"/blog/the-rules\">{}</a> · {}",
         s.config.trade_mode,
-        s.config.rules_version,
+        if s.config.rules_version == carranta_record::RULES_VERSION {
+            "Carranta rules"
+        } else {
+            "earlier rules"
+        },
         if s.people {
             "with people at the table"
         } else {
@@ -502,8 +495,10 @@ fn audit(c: &Corpus) -> String {
     b.push_str("</tr></thead></table></div>");
     let _ = write!(
         b,
-        "<p class=\"blurb\">{n} rolls · sevens {sevens:.1}% against 16.7% \
+        "<p class=\"blurb\">{games} {word} · {n} rolls · sevens {sevens:.1}% against 16.7% \
          expected · KL from theory {kl:.5} bits · chi-squared p = {p:.2}</p>",
+        games = c.games,
+        word = plural(c.games as usize, "game", "games"),
         n = c.rolls.len(),
         sevens = a.seven_share * 100.0,
         kl = a.kl_bits,
@@ -575,6 +570,7 @@ mod tests {
             seats,
             seed: dealt,
             mode,
+            rules: carranta_core::state::RULES_VERSION,
             name: String::new(),
             by: String::new(),
             dealt: seed,
@@ -626,7 +622,12 @@ mod tests {
         // rfind, because the stylesheet names the panes before the body does.
         let overview = &html[html.rfind("paneOverview").expect("an overview pane")
             ..html.rfind("paneSeats").expect("a seats pane")];
-        assert_eq!(overview.matches("Full market · rules v").count(), 2);
+        assert_eq!(
+            overview
+                .matches("href=\"/blog/the-rules\">Carranta rules</a>")
+                .count(),
+            2
+        );
         assert!(overview.contains(">Activity</h3>"), "the all-games graph");
     }
 
@@ -659,6 +660,11 @@ mod tests {
         let html = page(&history, &NoAliases, &nobody_who());
         assert!(html.contains("Over the turns"));
         assert!(html.contains("<th>games</th>"), "the n column is there");
+        let rolls = html.find(" rolls · sevens").expect("the dice line");
+        assert!(
+            html[..rolls].contains("<p class=\"blurb\">2 games · "),
+            "the dice line says how many games it covers"
+        );
     }
 
     #[test]

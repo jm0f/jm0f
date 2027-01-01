@@ -230,6 +230,7 @@ fn saved_of(t: &Table) -> Saved {
         seats,
         seed,
         mode,
+        rules: t.session.rules(),
         name: t.session.name().to_string(),
         by: t.by.clone(),
         dealt: t.dealt,
@@ -1609,8 +1610,13 @@ impl Server {
         if saved.winner.is_some() {
             return false;
         }
-        let Some(session) = Session::resume(saved.seats, saved.seed, saved.mode, &saved.moves)
-        else {
+        let Some(session) = Session::resume(
+            saved.seats,
+            saved.seed,
+            saved.mode,
+            saved.rules,
+            &saved.moves,
+        ) else {
             eprintln!("cannot replay {id}, deleting it");
             self.store.remove(id);
             return false;
@@ -2239,8 +2245,14 @@ impl Server {
     /// be a second copy of the truth to keep in step for no gain.
     fn stored(&self, id: &str) -> Option<String> {
         let saved = self.store.load(id)?;
-        let session = Session::resume(saved.seats, saved.seed, saved.mode, &saved.moves)?
-            .with_name(&saved.name);
+        let session = Session::resume(
+            saved.seats,
+            saved.seed,
+            saved.mode,
+            saved.rules,
+            &saved.moves,
+        )?
+        .with_name(&saved.name);
         Some(view::render(&session))
     }
 
@@ -4562,6 +4574,7 @@ mod tests {
             seats: 4,
             seed: 5,
             mode: TradeMode::Full,
+            rules: carranta_core::state::RULES_VERSION,
             name: "Egon".to_string(),
             by: "keytest0000000000".to_string(),
             dealt: now(),

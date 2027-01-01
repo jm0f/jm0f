@@ -1487,6 +1487,11 @@ impl Session {
         (self.seats, self.seed, self.mode)
     }
 
+    /// The revision of the rules this game is played under, for its file.
+    pub fn rules(&self) -> u16 {
+        self.state.rules
+    }
+
     pub fn moves(&self) -> &[Step] {
         &self.moves
     }
@@ -1549,8 +1554,8 @@ impl Session {
     }
 
     /// The board a table starts from, before anybody has placed anything.
-    pub fn opening(seats: u8, seed: u64, mode: TradeMode) -> State {
-        State::new(seats.clamp(3, MAX_PLAYERS as u8), seed).with_trade_mode(mode)
+    pub fn opening(seats: u8, seed: u64, mode: TradeMode, rules: u16) -> State {
+        State::new_under(seats.clamp(3, MAX_PLAYERS as u8), seed, rules).with_trade_mode(mode)
     }
 
     /// Rebuild a played game's position from what was written down about it.
@@ -1558,8 +1563,14 @@ impl Session {
     /// Returns `None` at the first move the engine refuses, which means the
     /// file and this build disagree about the rules rather than that the file
     /// is unreadable. Better to say so than to serve half a game as a whole one.
-    pub fn replay(seats: u8, seed: u64, mode: TradeMode, moves: &[Step]) -> Option<State> {
-        let mut state = State::new(seats.clamp(3, MAX_PLAYERS as u8), seed).with_trade_mode(mode);
+    pub fn replay(
+        seats: u8,
+        seed: u64,
+        mode: TradeMode,
+        rules: u16,
+        moves: &[Step],
+    ) -> Option<State> {
+        let mut state = Session::opening(seats, seed, mode, rules);
         for step in moves {
             if let Step::Move(action) = step {
                 state.apply(*action).ok()?;
@@ -1574,8 +1585,15 @@ impl Session {
     /// as well, so a game reopened from disk reads the way it read while it was
     /// being played. There is no pace and no clock here: the game already
     /// happened, and this is reading it rather than playing it.
-    pub fn resume(seats: u8, seed: u64, mode: TradeMode, moves: &[Step]) -> Option<Session> {
+    pub fn resume(
+        seats: u8,
+        seed: u64,
+        mode: TradeMode,
+        rules: u16,
+        moves: &[Step],
+    ) -> Option<Session> {
         let mut s = Session::new(seats, seed, mode);
+        s.state = Session::opening(seats, seed, mode, rules);
         for step in moves {
             let ok = match *step {
                 Step::Move(action) => s.narrate(action),
@@ -2883,7 +2901,7 @@ mod tests {
             }
             // What was written down is a game like any other.
             let moves = s.moves().to_vec();
-            assert!(Session::replay(4, 21, TradeMode::Full, &moves).is_some());
+            assert!(Session::replay(4, 21, TradeMode::Full, s.rules(), &moves).is_some());
         }
     }
 
@@ -4682,7 +4700,7 @@ mod tests {
                 }
             }
             let (seats, dealt, mode) = s.table();
-            let again = Session::replay(seats, dealt, mode, s.moves())
+            let again = Session::replay(seats, dealt, mode, s.rules(), s.moves())
                 .expect("every move the session applied is legal on replay");
             // The whole position, down to the generator: two games that agree
             // on everything but the next random number are not the same game.
@@ -4706,7 +4724,8 @@ mod tests {
                 }
             }
             let (seats, dealt, mode) = s.table();
-            let back = Session::resume(seats, dealt, mode, s.moves()).expect("it replays");
+            let back =
+                Session::resume(seats, dealt, mode, s.rules(), s.moves()).expect("it replays");
             assert_eq!(back.state, s.state, "seed {seed}: the same position");
             assert_eq!(back.moves(), s.moves(), "and the same record of it");
             // The log is the account. Compared by what it says rather than by
@@ -4775,7 +4794,7 @@ mod tests {
         // played: a bot may well have played one earlier and that one stands.
         let (seats, seed, mode) = s.table();
         assert_eq!(
-            Session::replay(seats, seed, mode, s.moves()).as_ref(),
+            Session::replay(seats, seed, mode, s.rules(), s.moves()).as_ref(),
             Some(&s.state),
             "and what is left still replays into the position on the table"
         );

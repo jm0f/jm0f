@@ -158,6 +158,7 @@ struct Decision {
 impl Policy for NetPolicy {
     fn choose(&mut self, state: &State, legal: &[Action]) -> Action {
         debug_assert!(!legal.is_empty());
+        let legal = &*crate::after_the_roll(state, legal);
         // A discard is decided by the seat that owes it, not the seat to act.
         let me = state.decider() as usize;
         // Shared once, not per candidate. The asked value only matters when a
@@ -501,6 +502,7 @@ impl DeepNetPolicy {
 impl Policy for DeepNetPolicy {
     fn choose(&mut self, state: &State, legal: &[Action]) -> Action {
         debug_assert!(!legal.is_empty());
+        let legal = &*crate::after_the_roll(state, legal);
         let me = state.decider() as usize;
         if self.plan_setup
             && matches!(
