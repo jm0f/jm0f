@@ -191,6 +191,15 @@ const EXTRA: &str = "
 /* The console's card at the console's width, but as tall as what is in it: a
    post is read by scrolling the page, not a pane inside it. */
 .blog .deck { max-height: none; }
+/* The list fills the window and no more, and only its rows scroll: the page's
+   header, however many lines it wraps to, the title and the column names hold
+   still. The rule under the names is a shadow because a collapsed border does
+   not travel with a sticky cell. */
+body:has(.posts) { height: 100vh; height: 100dvh; min-height: 0; }
+.blog:has(.posts), .blog .deck:has(.posts) { min-height: 0; }
+.blog .tw:has(.posts) { overflow-y: auto; min-height: 0; }
+.posts thead th { position: sticky; top: 0; z-index: 1; background: var(--card);
+                  border-bottom: 0; box-shadow: inset 0 -1px var(--border); }
 .blog .head { font: 600 17px/1.3 Figtree, system-ui, sans-serif; text-transform: uppercase;
               letter-spacing: -.01em; margin: .4rem 0 1.25rem; }
 .posts td { vertical-align: middle; white-space: nowrap; }
