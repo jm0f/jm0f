@@ -35,7 +35,8 @@ The old winning rule is in there too, with a proof that it missed a win.
 The proofs are about the Lean rules. The replay is what ties them to the engine,
 and that is evidence rather than proof. It starts each game from the empty board,
 compares every part of every position, the moves both sides allow there, and some
-made-up offers. Nothing is skipped.
+made-up offers. No move is skipped. Saved games played under the first revision of
+the rules are left out, and named as they are: the Lean rules start at the second.
 
 One difference is expected. The engine lists taking an offer whose maker can no
 longer pay, and refuses when it is tried, since hiding it would give away the
