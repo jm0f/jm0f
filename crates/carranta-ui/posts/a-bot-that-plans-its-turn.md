@@ -11,7 +11,7 @@ summary: Our bots used to choose one move at a time. The new one thinks its turn
 - **Training added to that, and then slowed down.** The first two rounds helped a lot, the next two a little, and we couldn’t show that the fifth helped at all.
 - **A different opening made it stronger still.** It now places its first settlements and roads by the race to ten points.
 - **Jev found it much harder to beat.** In a small test, TypeSafe’s model won 5 of 40 games against three planners. It had won 23 of 40 on the same boards against bot 1798.
-- **It now plays every empty seat,** unless you pick another bot in the lobby. The previous default is still there.
+- **It took over every empty seat.** Since then, a version that [tries its plans out first](/blog/a-bot-that-tries-its-plans) has replaced it. You can still pick this one in the lobby.
 
 ## One move at a time
 
