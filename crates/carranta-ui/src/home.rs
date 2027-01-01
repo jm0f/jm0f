@@ -766,7 +766,10 @@ mod tests {
             },
         );
         assert!(inn.contains("href=\"/account\">Egon</a>"));
-        assert!(inn.contains("href=\"/history\">History</a>"));
+        assert!(
+            !inn.contains("href=\"/history\""),
+            "an account's history is on the account page"
+        );
         assert!(!inn.contains("/signout"), "signing out lives on the page");
         assert!(!inn.contains("href=\"/signin\""), "already in");
 
@@ -1204,7 +1207,7 @@ mod tests {
         assert!(header.contains("href=\"/corpus\""));
         assert!(
             header.contains("href=\"/history\""),
-            "the pill shows to everyone now that everyone has a history"
+            "a guest's history has a pill of its own"
         );
         assert!(!html.contains("class=\"rail\""), "the rail stayed deleted");
     }

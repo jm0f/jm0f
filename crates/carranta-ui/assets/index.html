@@ -1427,10 +1427,10 @@
     <!-- The site's own places, worn the way every server-rendered header
          wears them: plain links first, then the sections as pills, all quiet
          here because a board is no section, exactly the order the
-         server-rendered masthead deals them. History answers only to the
-         signed in and sends a guest home. -->
+         server-rendered masthead deals them. History is a guest's, and shows
+         once we know there is no account to find it on. -->
     <nav class="headTabs">
-      <a href="/history">History</a>
+      <a href="/history" id="guestHistory" style="display:none">History</a>
       <a href="/corpus">Stats</a>
       <a href="/blog">Blog</a>
     </nav>
@@ -1746,7 +1746,9 @@ const SIZE = 62;                 // hex radius in svg units
 // The header's last pill, whoever you are, the same one every server-rendered
 // page wears. Asked for once: the answer does not change while a page lives,
 // and a failure leaves the pills that are already there.
+const showHistory = () => { document.getElementById('guestHistory').style.display = ''; };
 fetch('/api/whoami').then(r => r.json()).then(w => {
+  if (!w.signedIn) showHistory();
   const tabs = document.querySelector('.headTabs');
   if (!tabs) return;
   const a = document.createElement('a');
@@ -1760,7 +1762,7 @@ fetch('/api/whoami').then(r => r.json()).then(w => {
     return;
   }
   tabs.appendChild(a);
-}).catch(() => {});
+}).catch(showHistory);
 // The tile is cut a little inside the lattice, and the board shows through the
 // difference. That gap used to be a fat stroke of the panel's colour laid over
 // the lattice line, which put pale paint 1.5 units *inside* the terrain and so
@@ -4667,7 +4669,7 @@ function drawPrompt(v) {
     const study = document.createElement('a');
     study.className = 'btn btn-block';
     study.href = api('/analytics');
-    study.textContent = 'How the game went';
+    study.textContent = 'Analytics';
     ways.appendChild(study);
     const next = document.createElement('a');
     // `btn` as well: the shape comes from `button, .btn` and the colour from

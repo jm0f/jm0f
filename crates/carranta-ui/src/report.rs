@@ -16,7 +16,7 @@ use carranta_core::state::MAX_PLAYERS;
 
 use carranta_core::state::PORT_KINDS;
 
-use crate::analysis::{Study, Trades, seat_names};
+use crate::analysis::{seat_names, Study, Trades};
 use crate::store::Saved;
 
 const RESOURCE_NAMES: [&str; 5] = ["brick", "wood", "wool", "wheat", "ore"];
@@ -95,7 +95,8 @@ fn row(cells: &[String], head: bool) -> String {
 /// every browser takes an inline SVG for a tab icon, and Safari showed a grey
 /// letter in its place. The server answers all three, `/favicon.ico` also for
 /// the pages with no markup to say so.
-pub(crate) const ICON: &str = "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"16x16 32x32 48x48\">\
+pub(crate) const ICON: &str =
+    "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"16x16 32x32 48x48\">\
      <link rel=\"icon\" type=\"image/png\" sizes=\"192x192\" href=\"/icon-192.png\">\
      <link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">";
 
@@ -170,20 +171,22 @@ fn mast(
     }
     // The site's sections and the person, worn the way the consoles wear
     // their tabs: the one you are on is lit, and a page that is none of them
-    // lights none. Everyone has a history now, an account's or a browser's,
-    // so that pill is not gated: the page it opens explains the difference.
+    // lights none. History is a guest's pill: somebody signed in has theirs
+    // on the account page, behind their name.
     // The last pill is whoever you are, the door to the account, or the way
     // to become somebody.
     b.push_str("<nav class=\"headTabs\">");
-    let _ = write!(
-        b,
-        "<a{} href=\"/history\">History</a>",
-        if active == "history" {
-            " class=\"on\""
-        } else {
-            ""
-        },
-    );
+    if !who.signed_in {
+        let _ = write!(
+            b,
+            "<a{} href=\"/history\">History</a>",
+            if active == "history" {
+                " class=\"on\""
+            } else {
+                ""
+            },
+        );
+    }
     let _ = write!(
         b,
         "<a{} href=\"/corpus\">Stats</a>",
@@ -914,7 +917,7 @@ fn chord(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) -
 fn turn_bar(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) -> String {
     let mut b = String::from("<section>");
     b.push_str(&card_head(
-        "Turns",
+        "Time",
         "A turn is what falls between two ends of turn, and it counts \
          everything that landed inside it, the turn holder's or not: a \
          discard, a robbery and an accepted offer all happen in somebody's \
@@ -1028,7 +1031,7 @@ fn deviation_card(study: &Study, who: &[String], place: &[Option<usize>], seats:
     }
     let mut b = String::from("<section>");
     b.push_str(&card_head(
-        "Deviation",
+        "Expected vs actual",
         "What the board owed each seat over every roll, and what became of it \
          on the way to their hand. The robber is somebody's decision, the \
          supply is a rule, and only the dice column is chance, so the three are \
@@ -1150,7 +1153,7 @@ fn building(study: &Study, who: &[String], place: &[Option<usize>], seats: usize
     }
     let mut b = String::from("<section>");
     b.push_str(&card_head(
-        "Building",
+        "Roads and buildings",
         "Where each seat's cards went, and what stopped them spending more. The \
          ledger above says how many cards were spent on building; this says on \
          what. Prices are read off the hand rather than from the rules, so a road \
@@ -1992,7 +1995,7 @@ fn blockade(study: &Study, who: &[String], place: &[Option<usize>], seats: usize
         ),
         (
             "cards denied",
-            "What those turns cost, in cards, from the deviation card above. \
+            "What those turns cost, in cards, from Expected vs actual, under Income. \
              This is the robber column there, and the same figure by \
              construction.",
         ),
@@ -2970,7 +2973,9 @@ fn percent(v: f64) -> String {
 fn curves(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) -> String {
     let s = &study.series;
     if s.turns() < 2 {
-        return String::new();
+        return String::from(
+            "<section><p class=\"note\">This game was too short to chart.</p></section>",
+        );
     }
 
     let mut b = String::from("<section>");
@@ -2986,32 +2991,8 @@ fn curves(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) 
          Click a name below a chart to take its lines off it.",
     ));
 
-    // The switch. One radio per view, named together so they are one control.
-    b.push_str("<div class=\"modes\">");
-    for (i, label) in std::iter::once("everybody".to_string())
-        .chain((0..seats).map(|p| esc(&who[p])))
-        .enumerate()
-    {
-        // A seat's own colour, on the mark left of the name as everywhere else,
-        // and on the whole pill once it is the one being looked at. Picking
-        // Ines and then reading four teal lines is a moment of doubt the
-        // control can spend a colour to remove.
-        let seat = i.checked_sub(1).map(|p| p.min(MAX_PLAYERS - 1));
-        let _ = write!(
-            b,
-            "<input type=\"radio\" name=\"view\" id=\"view{i}\"{on}>\
-             <label for=\"view{i}\"{class}>{mark}{label}</label>",
-            on = if i == 0 { " checked" } else { "" },
-            // `m` for the mode, and not the `s` the seat marks use: those set a
-            // background on anything wearing them, which painted every pill in
-            // the row rather than the one that was picked.
-            class = seat.map_or(String::new(), |p| format!(" class=\"seat m{p}\"")),
-            mark = seat.map_or(String::new(), |p| format!(
-                "<span class=\"dot s{p}\"></span>"
-            )),
-        );
-    }
-    b.push_str("</div><div class=\"views\">");
+    b.push_str(&seat_switch("view", who, seats));
+    b.push_str("<div class=\"views\">");
 
     // Everybody: two lines a seat, in the seat's colour.
     let all: Vec<Curve> = (0..seats)
@@ -3027,13 +3008,7 @@ fn curves(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) 
                 .collect(),
         })
         .collect();
-    b.push_str(&plot(
-        0,
-        &all,
-        s.ceiling(seats),
-        s.turns(),
-        &table_all(study, who, place, seats),
-    ));
+    b.push_str(&plot(0, &all, s.ceiling(seats), s.turns()));
 
     // And one view a seat, drawn a resource at a time.
     for p in 0..seats {
@@ -3050,13 +3025,67 @@ fn curves(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) 
                 owed: (0..s.turns()).map(|i| s.expected[i][p][res]).collect(),
             })
             .collect();
-        b.push_str(&plot(
-            p + 1,
-            &each,
-            s.ceiling_of(p),
-            s.turns(),
-            &table_one(study, p),
-        ));
+        b.push_str(&plot(p + 1, &each, s.ceiling_of(p), s.turns()));
+    }
+    b.push_str("</div></section>");
+    b
+}
+
+/// A pill for everybody and one a seat, over a `.views` holding a view for
+/// each in the same order. `name` keeps two switches on one page apart.
+fn seat_switch(name: &str, who: &[String], seats: usize) -> String {
+    // The switch. One radio per view, named together so they are one control.
+    let mut b = String::from("<div class=\"modes\">");
+    for (i, label) in std::iter::once("everybody".to_string())
+        .chain((0..seats).map(|p| esc(&who[p])))
+        .enumerate()
+    {
+        // A seat's own colour, on the mark left of the name as everywhere else,
+        // and on the whole pill once it is the one being looked at. Picking
+        // Ines and then reading four teal lines is a moment of doubt the
+        // control can spend a colour to remove.
+        let seat = i.checked_sub(1).map(|p| p.min(MAX_PLAYERS - 1));
+        let _ = write!(
+            b,
+            "<input type=\"radio\" name=\"{name}\" id=\"{name}{i}\"{on}>\
+             <label for=\"{name}{i}\"{class}>{mark}{label}</label>",
+            on = if i == 0 { " checked" } else { "" },
+            // `m` for the mode, and not the `s` the seat marks use: those set a
+            // background on anything wearing them, which painted every pill in
+            // the row rather than the one that was picked.
+            class = seat.map_or(String::new(), |p| format!(" class=\"seat m{p}\"")),
+            mark = seat.map_or(String::new(), |p| format!(
+                "<span class=\"dot s{p}\"></span>"
+            )),
+        );
+    }
+    b.push_str("</div>");
+    b
+}
+
+/// The same production as [`curves`], in tables: the whole game, and then each
+/// quarter of it.
+fn by_stage(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) -> String {
+    let mut b = String::from("<section>");
+    b.push_str(&card_head(
+        "Production by stage",
+        "What the board paid, with what the pips led each seat to expect in \
+         brackets: first over the whole game, then over each quarter of it. \
+         When a seat ran short matters, because cards missing early delay \
+         everything they would have bought.",
+    ));
+    if study.series.turns() < 2 {
+        b.push_str("<p class=\"note\">This game was too short to divide.</p></section>");
+        return b;
+    }
+    b.push_str(&seat_switch("stage", who, seats));
+    let _ = write!(
+        b,
+        "<div class=\"views\"><div class=\"view\">{}</div>",
+        table_all(study, who, place, seats)
+    );
+    for p in 0..seats {
+        let _ = write!(b, "<div class=\"view\">{}</div>", table_one(study, p));
     }
     b.push_str("</div></section>");
     b
@@ -3074,8 +3103,8 @@ fn table_all(study: &Study, who: &[String], place: &[Option<usize>], seats: usiz
     heads.push((
         "total",
         "Every card the board paid this seat, against everything the pips led \
-         them to expect. The gap is the robber and the dice together, which the \
-         ledger above splits apart.",
+         them to expect. The gap is the robber and the dice together, which \
+         Expected vs actual splits apart.",
     ));
     heads.push((
         "deviation",
@@ -3332,7 +3361,7 @@ fn nice_step(turns: usize) -> usize {
 ///
 /// Every curve shares the ceiling, or the gap between a solid line and its
 /// dotted one would be a picture of two scales rather than of a difference.
-fn plot(view: usize, curves: &[Curve], ceiling: f64, turns: usize, table: &str) -> String {
+fn plot(view: usize, curves: &[Curve], ceiling: f64, turns: usize) -> String {
     const W: f64 = 720.0;
     const H: f64 = 280.0;
     const PAD: f64 = 36.0;
@@ -3457,7 +3486,6 @@ fn plot(view: usize, curves: &[Curve], ceiling: f64, turns: usize, table: &str) 
         );
     }
     b.push_str("</div>");
-    b.push_str(table);
     b.push_str("</div>");
     b
 }
@@ -3502,36 +3530,86 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     let seats = r.players as usize;
     let who = names(saved, seats);
     let place = places(r, seats);
-    // The console's table of contents, in the order the tabs read, which is
-    // not the order the panes are built in below: building keeps the file's
+    // The console's table of contents: a row of categories, and under it the
+    // reports of the one that is picked. The order the tabs read is not the
+    // order the panes are built in below: building keeps the file's
     // long-standing narrative order, and this list is free to disagree.
-    const TABS: [(&str, &str); 16] = [
-        ("tabOverview", "Overview"),
-        ("tabResult", "Result"),
-        ("tabOpening", "Opening"),
-        ("tabTurns", "Turns"),
-        ("tabRatings", "Ratings"),
-        ("tabDice", "Dice"),
-        ("tabProduction", "Production"),
-        ("tabPerTurn", "Production per turn"),
-        ("tabEngine", "Engine"),
-        ("tabCoverage", "Coverage"),
-        ("tabDeviation", "Deviation"),
-        ("tabMilitia", "Militia"),
-        ("tabTrades", "Trades"),
-        ("tabBuilding", "Building"),
-        ("tabDevCards", "Development cards"),
-        ("tabBoard", "Board"),
+    const TABS: [(&str, &str, &[(&str, &str)]); 6] = [
+        (
+            "catSummary",
+            "Summary",
+            &[
+                ("tabOverview", "Overview"),
+                ("tabResult", "Result"),
+                ("tabRatings", "Ratings"),
+                ("tabTurns", "Time"),
+            ],
+        ),
+        (
+            "catBoard",
+            "Board",
+            &[
+                ("tabBoard", "The board"),
+                ("tabOpening", "Opening"),
+                ("tabCoverage", "Coverage"),
+            ],
+        ),
+        (
+            "catIncome",
+            "Income",
+            &[
+                ("tabDice", "Dice"),
+                ("tabProduction", "Production"),
+                ("tabPerTurn", "Per turn"),
+                ("tabByStage", "By stage"),
+                ("tabDeviation", "Expected vs actual"),
+            ],
+        ),
+        (
+            "catBuilding",
+            "Building",
+            &[
+                ("tabEngine", "Engine"),
+                ("tabBuilding", "Roads and buildings"),
+                ("tabDevCards", "Development cards"),
+            ],
+        ),
+        (
+            "catTrading",
+            "Trading",
+            &[
+                ("tabOffers", "Offers"),
+                ("tabTrades", "Who traded with whom"),
+                ("tabWanted", "What was wanted"),
+            ],
+        ),
+        (
+            "catRobber",
+            "Robber",
+            &[("tabMilitia", "Militia and robber")],
+        ),
     ];
+    // Result opens, because "who won" is the first question anybody brings to
+    // a finished game. Every other category opens on its first report.
+    const OPENS: &str = "tabResult";
     let mut extra = String::new();
-    for (id, _) in TABS {
+    for (cat, _, reports) in TABS {
         let _ = write!(
             extra,
-            "#{id}:checked ~ .tabs label[for=\"{id}\"] {{ \
+            "#{cat}:checked ~ .tabs label[for=\"{cat}\"] {{ \
              background: var(--primary); color: var(--primary-foreground); }}\
-             #{id}:checked ~ .pane{pane} {{ display: block; }}\n",
-            pane = &id[3..],
+             #{cat}:checked ~ .sub{sub} {{ display: flex; }}\n",
+            sub = &cat[3..],
         );
+        for (id, _) in reports {
+            let _ = write!(
+                extra,
+                "#{id}:checked ~ .subs label[for=\"{id}\"] {{ \
+                 color: var(--foreground); border-color: var(--primary); }}\
+                 #{cat}:checked ~ #{id}:checked ~ .pane{pane} {{ display: block; }}\n",
+                pane = &id[3..],
+            );
+        }
     }
 
     let mut out = String::new();
@@ -4015,7 +4093,11 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     // ---- production per turn -------------------------------------------------
     b.push_str(&curves(study, &who, &place, seats));
 
-    panes.push(("Production per turn", std::mem::take(&mut b)));
+    panes.push(("PerTurn", std::mem::take(&mut b)));
+
+    b.push_str(&by_stage(study, &who, &place, seats));
+
+    panes.push(("ByStage", std::mem::take(&mut b)));
 
     // ---- what became of the expectation --------------------------------------
     // The deviation column above is three causes in one number, and the engine
@@ -4027,9 +4109,9 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     // ---- the militia --------------------------------------------------------
     b.push_str("<section>");
     b.push_str(&card_head(
-        "Militia",
+        "Militia and robber",
         "Where the robber went and what it took. The cards themselves are in \
-         the ledger above, as stolen and robbed; this is who took them from \
+         Production, under Income, as stolen and robbed; this is who took them from \
          whom, which a per-player column cannot say. The robber moves on a \
          seven as well as on a militia, and most of these are sevens.",
     ));
@@ -4066,16 +4148,16 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     panes.push(("Militia", std::mem::take(&mut b)));
 
     // ---- the market ---------------------------------------------------------
+    // Three questions, a page each: what was offered, who dealt with whom, and
+    // which cards people were after.
     b.push_str("<section>");
     b.push_str(&card_head(
-        "Trades",
+        "Offers",
         "Negotiation churn, which under an open market is most of the \
          interaction in a game (H-4). A completed trade is counted for both \
-         sides of it, so that column totals to twice the number of trades. The \
-         circle above counts each trade once, and takes the bank and the ports \
-         as parties, since a trade with the supply is still a trade.",
+         sides of it, so that column totals to twice the number of trades. \
+         Under it, what the offers asked for and put up.",
     ));
-    b.push_str(&chord(study, &who, &place, seats));
     b.push_str(T_OPEN);
     b.push_str("<thead>");
     b.push_str(&head_row(&[
@@ -4121,12 +4203,43 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
         sum(&r.supply_trades),
     ]));
     b.push_str(T_CLOSE);
-    b.push_str(&flows(study, &who, &place, seats));
     b.push_str(&offers(study, &who, &place, seats));
-    b.push_str(&demand(study, &who, &place, seats));
+    b.push_str("</section>");
+
+    panes.push(("Offers", std::mem::take(&mut b)));
+
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "Who traded with whom",
+        "The circle counts each trade once, and takes the bank and the ports \
+         as parties, since a trade with the supply is still a trade. Under it, \
+         what the trades were worth to each seat.",
+    ));
+    if study.trades.deals.is_empty() {
+        b.push_str("<p class=\"note\">Nobody traded in this game.</p>");
+    }
+    b.push_str(&chord(study, &who, &place, seats));
+    b.push_str(&flows(study, &who, &place, seats));
     b.push_str("</section>");
 
     panes.push(("Trades", std::mem::take(&mut b)));
+
+    b.push_str("<section>");
+    b.push_str(&card_head(
+        "What was wanted",
+        "Cards asked for less cards put up, resource by resource, across every \
+         offer a seat made. Positive is a seat trying to buy that card, \
+         negative a seat trying to sell it.",
+    ));
+    let wanted = demand(study, &who, &place, seats);
+    b.push_str(if wanted.is_empty() {
+        "<p class=\"note\">Nobody made an offer in this game.</p>"
+    } else {
+        &wanted
+    });
+    b.push_str("</section>");
+
+    panes.push(("Wanted", std::mem::take(&mut b)));
 
     // ---- building -----------------------------------------------------------
     // Where the cards went, which the ledger's built row could not say.
@@ -4198,12 +4311,12 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     b.push_str(&waiting(study));
     b.push_str("</section>");
 
-    panes.push(("Development cards", std::mem::take(&mut b)));
+    panes.push(("DevCards", std::mem::take(&mut b)));
 
     // ---- the board ----------------------------------------------------------
     b.push_str("<section>");
     b.push_str(&card_head(
-        "Board",
+        "The board",
         "What this board dealt, against what an average one deals. The discs \
          are a fixed set laid on a fixed set of hexes, so the average is not a \
          simulation: it is the mean pips of a disc times the hexes a resource \
@@ -4449,26 +4562,42 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
 
     // ---- the deck -----------------------------------------------------------
     // The same console every other screen wears: tabs on top, one pane shown,
-    // only the pane scrolling. Result opens, because "who won" is the first
-    // question anybody brings to a finished game.
+    // only the pane scrolling. Every category remembers the report it was left
+    // on, since each is a radio group of its own.
     out.push_str("<div class=\"deck\">");
-    for (id, _) in TABS {
-        let _ = write!(
-            out,
-            "<input class=\"tabPick\" type=\"radio\" name=\"tab\" \
+    let pick = |name: &str, id: &str, on: bool| {
+        format!(
+            "<input class=\"tabPick\" type=\"radio\" name=\"{name}\" \
              id=\"{id}\" tabindex=\"-1\"{}>",
-            if id == "tabResult" { " checked" } else { "" },
-        );
+            if on { " checked" } else { "" },
+        )
+    };
+    let opens = |reports: &[(&str, &str)]| reports.iter().any(|(id, _)| *id == OPENS);
+    for (cat, _, reports) in TABS {
+        out.push_str(&pick("cat", cat, opens(reports)));
+    }
+    for (cat, _, reports) in TABS {
+        for (i, (id, _)) in reports.iter().enumerate() {
+            let on = if opens(reports) { *id == OPENS } else { i == 0 };
+            out.push_str(&pick(cat, id, on));
+        }
     }
     out.push_str("<nav class=\"tabs\">");
-    for (id, label) in TABS {
-        let _ = write!(out, "<label for=\"{id}\">{label}</label>");
+    for (cat, label, _) in TABS {
+        let _ = write!(out, "<label for=\"{cat}\">{label}</label>");
     }
     out.push_str("</nav>");
-    for (id, label) in TABS {
+    for (cat, _, reports) in TABS {
+        let _ = write!(out, "<nav class=\"subs sub{}\">", &cat[3..]);
+        for (id, label) in reports {
+            let _ = write!(out, "<label for=\"{id}\">{label}</label>");
+        }
+        out.push_str("</nav>");
+    }
+    for (id, _) in TABS.iter().flat_map(|(_, _, reports)| *reports) {
         let body = panes
             .iter()
-            .find(|(name, _)| *name == label)
+            .find(|(name, _)| *name == &id[3..])
             .map(|(_, html)| html.as_str())
             .unwrap_or("");
         let _ = write!(out, "<div class=\"pane pane{}\">{body}</div>", &id[3..]);
@@ -4687,6 +4816,12 @@ main:has(.deck) { max-width: none; width: 100%; flex: 1;
 .tabs label { font: 600 14px Figtree, system-ui, sans-serif; cursor: pointer;
               color: var(--muted-foreground); padding: .45em 1em;
               border-radius: var(--radius-md); }
+.subs { display: none; flex-wrap: wrap; gap: 0 1.5em; padding: 0 .4em;
+        border-bottom: 1px solid var(--border); margin-bottom: .4rem; }
+.subs label { font: 600 14px Figtree, system-ui, sans-serif; cursor: pointer;
+              color: var(--muted-foreground); padding: .5em 0 .55em;
+              border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.subs label:hover { color: var(--foreground); }
 .pane { display: none; overflow-y: auto; min-height: 0; }
 .pane section { border: 0; background: none; box-shadow: none;
                 padding: .8rem 0 1.8rem; margin: 0; }
@@ -5111,7 +5246,7 @@ mod tests {
     }
     use crate::analysis::study;
     use crate::game::Session;
-    use crate::store::{Chair, Setup, game_id};
+    use crate::store::{game_id, Chair, Setup};
     use carranta_core::state::TradeMode;
 
     /// One person and three bots, which is what a solo table is written down as.
@@ -5333,13 +5468,16 @@ mod tests {
         // The sections that were asked for, by their headings.
         for heading in [
             "Result",
-            "Turns",
+            "Time",
             "Ratings",
             "Dice",
             "Production",
-            "Deviation",
-            "Militia",
-            "Trades",
+            "Production by stage",
+            "Expected vs actual",
+            "Militia and robber",
+            "Offers",
+            "Who traded with whom",
+            "What was wanted",
             "Development cards",
             "Board",
             "Opening",
@@ -5354,13 +5492,47 @@ mod tests {
     }
 
     #[test]
+    fn every_report_has_a_page_and_a_category() {
+        let g = played(4);
+        let s = study(&g, std::slice::from_ref(&g)).expect("it studies");
+        let html = page(&g, &s, &nobody_who());
+        // Six categories, the one holding the result open, and one report
+        // open in each so that no category can be picked and show nothing.
+        assert_eq!(html.matches("name=\"cat\"").count(), 6);
+        assert_eq!(
+            html.matches("name=\"cat\" id=\"catSummary\" tabindex=\"-1\" checked")
+                .count(),
+            1
+        );
+        let picks: Vec<&str> = html.split("<input class=\"tabPick\"").skip(1).collect();
+        assert_eq!(
+            picks
+                .iter()
+                .filter(|p| p.split('>').next().unwrap().contains("checked"))
+                .count(),
+            7
+        );
+        // Every pane is filled: a name that matches no report leaves a hole.
+        let panes: Vec<&str> = html.split("<div class=\"pane pane").skip(1).collect();
+        assert_eq!(panes.len(), 19);
+        for p in panes {
+            let (name, body) = p.split_once("\">").unwrap();
+            assert!(body.starts_with("<section>"), "{name} is empty");
+            assert!(
+                html.contains(&format!("<label for=\"tab{name}\">")),
+                "{name} has a tab"
+            );
+        }
+    }
+
+    #[test]
     fn the_marks_ride_the_score_they_explain() {
         let g = played(4);
         let s = study(&g, std::slice::from_ref(&g)).expect("it studies");
         let html = page(&g, &s, &nobody_who());
         let start = html.find("pane paneResult").expect("a result pane");
         let end = html[start..]
-            .find("pane paneOpening")
+            .find("pane paneRatings")
             .expect("the next pane follows");
         let card = &html[start..start + end];
         // The strip is gone: its marks live on the score lines now, in the
@@ -5548,8 +5720,22 @@ mod tests {
         let s = study(&g, std::slice::from_ref(&g)).expect("it studies");
         let html = page(&g, &s, &nobody_who());
         let seats = s.report.players as usize;
-        // One table a view, inside the view, so it switches with the chart.
-        let views = &html[html.find("class=\"views\"").expect("the views")..];
+        // The tables are a page of their own, one view for everybody and one a
+        // seat, and the charts' page no longer carries any.
+        let charts = &html[html.find("pane panePerTurn").expect("the charts")..];
+        let charts = &charts[..charts.find("</section>").unwrap()];
+        assert_eq!(charts.matches("<table").count(), 0);
+        let stage = &html[html.find("pane paneByStage").expect("the page")..];
+        assert_eq!(
+            stage
+                .split("</section>")
+                .next()
+                .unwrap()
+                .matches("name=\"stage\"")
+                .count(),
+            1 + seats
+        );
+        let views = &stage[stage.find("class=\"views\"").expect("the views")..];
         let views = &views[..views.find("</section>").unwrap()];
         assert_eq!(views.matches("<tfoot>").count(), 1 + seats);
         // The first is every seat against every resource; the rest are one

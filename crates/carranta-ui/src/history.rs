@@ -1,12 +1,11 @@
-//! Your history: the page behind the header's History.
+//! Your history: what your games amount to, and the list of them.
 //!
-//! The account console's shape, one card, tabs on top, holding what your
-//! games amount to rather than what your account is. One tab today,
-//! Overview, carrying your line of the corpus; the structure is a deck
-//! because the next tabs, games, opponents, whatever earns a place, arrive
-//! without a redesign, which is the same argument the account page made.
+//! Two tabs, Overview and Games. Somebody signed in finds them on their
+//! account page, which is where everything about them is. A guest has no
+//! account page and does have a history, the browser's, so theirs is this
+//! page, behind the header's History. Both are drawn by [`panes`].
 //!
-//! Signed-in only and no script, for the account page's reasons.
+//! No script, for the account page's reasons.
 
 use std::fmt::Write as _;
 
@@ -19,7 +18,7 @@ use crate::people::Aliases;
 use crate::report::{CSS, ICON};
 use crate::store::Saved;
 
-/// The page, for the signed-in person `principal`.
+/// The page, for the guest `principal`.
 ///
 /// `mine` is the games that are theirs the way the home page counts them,
 /// played in or dealt, through the claims; `staying` is whether they finish
@@ -32,8 +31,6 @@ pub fn page(
     principal: &str,
     who: &Who,
 ) -> String {
-    let me = player_number(&aliases.resolve(principal));
-
     let mut b = String::new();
     let _ = write!(
         b,
@@ -56,13 +53,26 @@ pub fn page(
          <label for=\"tabGames\">Games</label>\
          </nav>",
     );
-    b.push_str("<div class=\"pane paneOverview\">");
-    b.push_str(&record(history, aliases, me, "your", "you"));
-    b.push_str("</div>");
-    b.push_str("<div class=\"pane paneGames\">");
-    b.push_str(&crate::home::played(mine, lines, true));
-    b.push_str("</div></div></main></body></html>");
+    b.push_str(&panes(history, mine, lines, aliases, principal));
+    b.push_str("</div></main></body></html>");
     b
+}
+
+/// The two panes, for whichever deck carries `tabOverview` and `tabGames`.
+pub(crate) fn panes(
+    history: &[Saved],
+    mine: &[Saved],
+    lines: &[crate::analysis::MineLine],
+    aliases: &dyn Aliases,
+    principal: &str,
+) -> String {
+    let me = player_number(&aliases.resolve(principal));
+    format!(
+        "<div class=\"pane paneOverview\">{}{}</div><div class=\"pane paneGames\">{}</div>",
+        record(history, aliases, me, "your", "you"),
+        crate::account::activity(history, aliases, me),
+        crate::home::played(mine, lines, true),
+    )
 }
 
 /// The person's own line of the corpus, one section per configuration./// The person's own line of the corpus, one section per configuration.
@@ -210,7 +220,7 @@ pub fn public_page(
 const TABLE_OPEN: &str = "<div class=\"tw\"><table>";
 const TABLE_CLOSE: &str = "</tbody></table></div>";
 
-const EXTRA: &str = "
+pub(crate) const EXTRA: &str = "
 #tabOverview:checked ~ .tabs label[for=\"tabOverview\"],
 #tabGames:checked ~ .tabs label[for=\"tabGames\"] {
   background: var(--primary); color: var(--primary-foreground); }

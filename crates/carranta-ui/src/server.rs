@@ -2580,18 +2580,24 @@ impl Server {
                 };
                 let defaults =
                     crate::account::Defaults::from_query(&self.people.table_defaults(&player));
+                let roster = self.roster_for(&player);
                 let mut history = self.store.all();
                 history.reverse();
+                let (mine, lines) = self.games_of(&player);
                 return respond(
                     &mut stream,
                     200,
                     "text/html; charset=utf-8",
                     crate::account::page(
                         &history,
+                        &mine,
+                        &lines,
+                        param(query, "tab").as_deref() == Some("account"),
                         &self.people,
                         &player,
                         &who,
                         &defaults,
+                        &roster,
                         self.people.is_public(&player),
                         self.model_for(&player).map(|m| m.spending()),
                     )
@@ -2642,14 +2648,14 @@ impl Server {
                 );
             }
             ("GET", "/history") => {
-                // Everyone has a history: an account's follows them anywhere,
-                // a guest's follows the browser's cookie, which is exactly
-                // what the front page's list used to do. Signing in is what
-                // turns the second into the first, and this page says so
-                // instead of bouncing the person who most needs to hear it.
+                // Everyone has a history. An account's is on the account page,
+                // and a guest's, which follows the browser's cookie, is here.
+                if self.people.has_account(&player) {
+                    return redirect_with(&mut stream, "/account", "");
+                }
                 let who = crate::home::Who {
                     offered: self.provider.is_some(),
-                    signed_in: self.people.has_account(&player),
+                    signed_in: false,
                     name: self.people.name(&player),
                 };
                 let mut history = self.store.all();
@@ -2668,7 +2674,7 @@ impl Server {
                     let public = param(&body, "profile").as_deref() == Some("public");
                     self.people.set_public(&player, public);
                 }
-                redirect_with(&mut stream, "/account", "")
+                redirect_with(&mut stream, "/account?tab=account", "")
             }
             ("POST", "/account/name") => {
                 if self.people.has_account(&player) {
@@ -2676,7 +2682,7 @@ impl Server {
                     let name: String = name.trim().chars().take(40).collect();
                     self.people.rename(&player, &name);
                 }
-                redirect_with(&mut stream, "/account", "")
+                redirect_with(&mut stream, "/account?tab=account", "")
             }
             ("POST", "/account/table") => {
                 if self.people.has_account(&player) {
@@ -2685,7 +2691,7 @@ impl Server {
                     let d = crate::account::Defaults::from_query(&body);
                     self.people.set_table_defaults(&player, &d.to_query());
                 }
-                redirect_with(&mut stream, "/account", "")
+                redirect_with(&mut stream, "/account?tab=account", "")
             }
             ("POST", "/signout") => {
                 self.people.sign_out(&token);
@@ -2715,7 +2721,9 @@ impl Server {
                 let id = if stored.is_empty() {
                     self.deal("seats=4&clock=turn&clockSecs=60", &player)
                 } else {
-                    self.deal(&stored, &player)
+                    let wanted = crate::account::Defaults::from_query(&stored)
+                        .with_bots_from(&self.roster_for(&player));
+                    self.deal(&wanted.to_query(), &player)
                 };
                 let set = if issue {
                     cookie_header(&token)
@@ -3529,7 +3537,7 @@ fn param(query: &str, key: &str) -> Option<String> {
 /// Names arrive from a text field, so spaces and accents are ordinary rather
 /// than exotic. Anything that is not valid UTF-8 after decoding is dropped
 /// rather than guessed at.
-fn decode(raw: &str) -> String {
+pub(crate) fn decode(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -6613,6 +6621,20 @@ mod tests {
         let me = server.people.arrive(&account_token).principal;
         assert_eq!(me, guest, "the guest they were became the account");
         assert!(server.people.has_account(&me));
+        // Their history moved to the account page with them, and the header
+        // leads there by their name alone.
+        let moved = get(port, "/history", &account_token);
+        assert!(moved.contains("Location: /account\r\n"), "{moved:.200}");
+        let account = get(port, "/account", &account_token);
+        assert!(account.contains(&format!("/{id}/")), "the game is listed");
+        assert!(!account.contains("href=\"/history\""));
+        // A table opened now starts with the bots they chose, and with the
+        // default where the one they chose has gone.
+        server
+            .people
+            .set_table_defaults(&me, "seats=4&bot1=house@1&bot2=trained@99");
+        let lobby = get(port, "/lobby", &account_token);
+        assert!(lobby.starts_with("HTTP/1.1 303"), "{lobby:.60}");
         // Not one byte of the game moved.
         assert_eq!(
             server.store().load(&id).expect("still there").setup.chairs,
