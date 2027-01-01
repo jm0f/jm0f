@@ -296,7 +296,8 @@ pub fn is_game_id(s: &str) -> bool {
 /// is what they meant.
 ///
 /// Version 9 adds `rules`, the revision of the rules the game was played
-/// under, since the ports of one seed differ between revisions.
+/// under, since the ports of one seed differ between revisions. Older files are
+/// read as the revision their moves replay under: see [`unwritten_rules`].
 const VERSION: u32 = 9;
 
 /// Times per `at` line. Forty numbers is a line you can still read.
@@ -561,7 +562,7 @@ pub fn decode(text: &str) -> Option<Saved> {
         seats: 4,
         seed: 0,
         mode: TradeMode::Full,
-        rules: 2,
+        rules: 0,
         name: String::new(),
         by: String::new(),
         dealt: 0,
@@ -646,7 +647,27 @@ pub fn decode(text: &str) -> Option<Saved> {
     // the wrong turns, which is worse than having none.
     let known = version.is_some_and(|v| (1..=VERSION).contains(&v));
     let timed = g.times.is_empty() || g.times.len() == g.moves.len();
-    (known && timed).then_some(g)
+    if !(known && timed) {
+        return None;
+    }
+    if g.rules == 0 {
+        g.rules = unwritten_rules(&g);
+    }
+    Some(g)
+}
+
+/// The revision a game was played under, where its file does not say.
+///
+/// Before version 9 that was the first or the second, and the two part at a
+/// militia played before the roll: the first went straight on to the turn, the
+/// second still has to roll. So the moves themselves say which it was. A game
+/// where it never happened is the same game under both, and is read as the
+/// second; so is one that replays under neither, which is refused wherever it
+/// is opened.
+fn unwritten_rules(g: &Saved) -> u16 {
+    let replays =
+        |rules| crate::game::Session::replay(g.seats, g.seed, g.mode, rules, &g.moves).is_some();
+    if !replays(2) && replays(1) { 1 } else { 2 }
 }
 
 /// Where games live.
@@ -1183,6 +1204,69 @@ mod tests {
             assert_eq!(said(&session), said(&s), "seed {seed}: the same account");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_game_from_before_the_dice_were_reset_is_read_under_the_first_rules() {
+        // Played by the first rules until a militia has skipped a roll, and
+        // written the way version 8 wrote it, with nothing said about rules.
+        use crate::game::{Session, Step};
+        use carranta_core::action::Action;
+        use carranta_core::state::Phase;
+        let (seats, mode) = (4, TradeMode::Full);
+        let (seed, moves) = (0..40u64)
+            .find_map(|seed| {
+                let mut s = Session::opening(seats, seed, mode, 1);
+                let (mut moves, mut buf) = (Vec::new(), Vec::new());
+                let mut skipped = false;
+                for i in 0..3000usize {
+                    buf.clear();
+                    s.legal_into(&mut buf);
+                    if buf.is_empty() {
+                        break;
+                    }
+                    let early = s.phase == Phase::PreRoll;
+                    let a = if early && buf.contains(&Action::PlayMilitia) {
+                        Action::PlayMilitia
+                    } else if buf.contains(&Action::BuyDev) {
+                        Action::BuyDev
+                    } else {
+                        buf[(i * 7919 + seed as usize) % buf.len()]
+                    };
+                    s.apply(a).expect("it was offered");
+                    moves.push(Step::Move(a));
+                    skipped |= early && a == Action::PlayMilitia;
+                    if skipped && a == Action::EndTurn {
+                        return Some((seed, moves));
+                    }
+                }
+                None
+            })
+            .expect("somebody plays a militia early");
+        let g = Saved {
+            id: game_id(seed),
+            seats,
+            seed,
+            mode,
+            rules: 1,
+            name: String::new(),
+            by: String::new(),
+            dealt: 1,
+            winner: None,
+            setup: Setup::default(),
+            moves,
+            times: Vec::new(),
+        };
+        let old = encode(&g)
+            .replace(&format!("carranta {VERSION}\n"), "carranta 8\n")
+            .replace("rules 1\n", "");
+        assert!(!old.contains("rules"));
+        let back = decode(&old).expect("version 8 is still read");
+        assert_eq!(back.rules, 1);
+        assert!(Session::resume(seats, seed, mode, back.rules, &back.moves).is_some());
+        assert!(Session::replay(seats, seed, mode, 2, &back.moves).is_none());
+        // And once written again it says so itself.
+        assert_eq!(decode(&encode(&back)).expect("read back").rules, 1);
     }
 
     #[test]

@@ -1141,7 +1141,10 @@ impl State {
         // looking at them (R-9.5). Left standing from the previous turn they
         // answered yes for ever, and a pre-roll militia skipped the roll,
         // and with it the whole table's production, from turn two onwards.
-        self.dice = [0, 0];
+        // Revision 1 left them, and its games were played that way.
+        if self.rules >= 2 {
+            self.dice = [0, 0];
+        }
         self.to_act = (self.to_act + 1) % self.players;
         self.phase = Phase::PreRoll;
         // Ten points reached on somebody else's turn, by a longest road
@@ -1463,6 +1466,27 @@ mod tests {
         s.apply(Action::BuildRoad(e)).unwrap();
         let e = iter_edges(s.road_spots(0)).next().unwrap();
         assert_eq!(s.apply(Action::BuildRoad(e)), Err(Illegal::WrongPhase));
+    }
+
+    #[test]
+    fn a_militia_before_the_roll_skips_it_only_under_the_first_rules() {
+        // Wrong, and how those games were played: they replay no other way.
+        for rules in [1, 2, 3] {
+            let mut s = State::new_under(3, 9, rules);
+            s.phase = Phase::Action;
+            s.dice = [2, 3];
+            s.dev_held[1][DevCard::Militia as usize] = 1;
+            s.apply(Action::EndTurn).unwrap();
+            s.apply(Action::PlayMilitia).unwrap();
+            let hex = (0..HEX_COUNT as u8).find(|&h| h != s.robber).unwrap();
+            s.apply(Action::MoveRobber { hex, victim: None }).unwrap();
+            let want = if rules >= 2 {
+                Phase::PreRoll
+            } else {
+                Phase::Action
+            };
+            assert_eq!(s.phase, want, "under {rules}");
+        }
     }
 
     #[test]
