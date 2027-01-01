@@ -374,6 +374,11 @@ fn main() {
             if g.moves.is_empty() || !seen.insert(g.id.clone()) {
                 continue;
             }
+            // The Lean rules start at the second revision.
+            if g.rules < 2 {
+                eprintln!("played under the first rules: {}", g.id);
+                continue;
+            }
             let mut s = carranta_ui::Session::opening(g.seats, g.seed, g.mode, g.rules);
             // Written only if it replays whole: see `Session::replay`.
             if carranta_ui::Session::replay(g.seats, g.seed, g.mode, g.rules, &g.moves).is_none() {
