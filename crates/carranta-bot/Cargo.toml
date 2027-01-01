@@ -9,5 +9,10 @@ description = "Heuristic policy for Carranta: instant, deterministic, in-process
 [dependencies]
 carranta-core = { path = "../carranta-core" }
 
+# Its tests run with the rest.
+[[example]]
+name = "pilot"
+test = true
+
 [lints.rust]
 unsafe_code = "forbid"

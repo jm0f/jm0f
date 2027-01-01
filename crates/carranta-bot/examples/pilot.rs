@@ -13,6 +13,8 @@
 //! pilot value NET OUT  --odds A,B --games-file F  a judge of who will win
 //! pilot plans NET OUT  --odds A,B --leaf VALUE    shortlists, each played on and
 //!                      --games N                  judged by it where play stops
+//! pilot noise NET OUT  --odds A,B --games N       how far a label strays when it is
+//!                      --labels N                 made again, one deck or many
 //! pilot fit   NET OUT  --odds A,B --games-file F,.. --plans-file F,.. [--hidden N]
 //! ```
 
@@ -21,12 +23,12 @@ use std::io::{Read, Write};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use carranta_bot::deep::{DeepHeuristic, Search};
+use carranta_bot::deep::{DeepHeuristic, Plan, Search};
 use carranta_bot::features::{FEATURES, Pending, encode};
 use carranta_bot::net::Net;
 use carranta_bot::{Policy, settle_market};
 use carranta_core::Action;
-use carranta_core::rng::Rng;
+use carranta_core::rng::{Rng, Stream};
 use carranta_core::state::{OfferShapes, Phase, State};
 
 #[path = "../../carranta-llm/src/veil.rs"]
@@ -162,6 +164,33 @@ fn play_on(
         }
     }
     sigmoid(odds[0] * net.eval(&see(&s, me)[..net.inputs()]) + odds[1])
+}
+
+/// The position with its luck still to come dealt afresh: the dice, the steals
+/// and the order of the cards nobody has bought. The real order is no more
+/// likely than another, and a play-out that kept it would draw the same card
+/// every time.
+fn redeal(s: &State, seed: u64) -> State {
+    let mut n = *s;
+    n.rng = Rng::new(seed);
+    let left = n.dev_drawn as usize;
+    n.rng.shuffle(Stream::DevDeck, &mut n.dev_deck[left..]);
+    n
+}
+
+/// The position `plan` leads to.
+fn carry_out(mut n: State, plan: &Plan) -> State {
+    // A card the seat had miscounted can spoil a plan partway; what is left of
+    // it still stands.
+    for &a in &plan.moves {
+        if n.apply(a).is_err() {
+            break;
+        }
+    }
+    if plan.ends_turn && over(&n).is_none() {
+        let _ = n.apply(Action::EndTurn);
+    }
+    n
 }
 
 /// Floats on disk, every record the same length.
@@ -475,19 +504,9 @@ fn main() {
                         for p in &plans {
                             let mut sum = 0.0;
                             for t in 0..times {
-                                // The same dice under every plan.
-                                let mut n = s;
-                                n.rng = Rng::new((seed + g) * 1009 + d * 64 + t);
-                                // A card the seat had miscounted can spoil a
-                                // plan partway; what is left of it still stands.
-                                for &a in &p.moves {
-                                    if n.apply(a).is_err() {
-                                        break;
-                                    }
-                                }
-                                if p.ends_turn && over(&n).is_none() {
-                                    let _ = n.apply(Action::EndTurn);
-                                }
+                                // The same dice and deck under every plan.
+                                let luck = (seed + g) * 1009 + d * 64 + t;
+                                let n = carry_out(redeal(&s, luck), p);
                                 sum += play_on(n, me, turns, &leaf, odds, &mut runners);
                             }
                             rows.extend([d as f32, g as f32, kind, (sum / times as f64) as f32]);
@@ -499,6 +518,60 @@ fn main() {
                     }
                     advance(&mut s, &mut bots, &mut legal);
                 }
+            });
+        }
+        "noise" => {
+            // The same decisions labelled over and over, each time both ways
+            // on the same dice: every play-out on one deck, as the labels were
+            // first made, and every play-out on its own. The one deck is a new
+            // shuffle each time, which is what the real one is to whoever has
+            // not seen it. Rows: game, decision, plan, whether it buys a card,
+            // label, then the two values.
+            let out = Mutex::new(std::fs::File::create(&args[2]).unwrap());
+            let (turns, times) = (num("--turns", 2.0) as u32, num("--times", 12.0) as u64);
+            let (share, labels) = (num("--share", 0.02), num("--labels", 8.0) as u64);
+            each_game(&|g| {
+                let mut s = table(seed + g);
+                let who = guests(&field, seed + g);
+                let mut bots = seats(&net, &field, &who, seed + g, strong());
+                let planner = DeepHeuristic::with_net(net.clone(), 1, strong());
+                let mut runners = seats(&net, &field, &who, seed + g + 7, quick());
+                let mut pick = Rng::new(seed + g);
+                let (mut legal, mut rows, mut d) = (Vec::new(), String::new(), 0);
+                for _ in 0..20_000 {
+                    if over(&s).is_some() {
+                        break;
+                    }
+                    let me = s.decider() as usize;
+                    let draw = pick.below(Stream::Dice, 1000);
+                    if who[me].is_none() && f64::from(draw) < 1000.0 * share {
+                        let plans = planner.plans(&veil(&s, me), me, KEEP);
+                        d += 1;
+                        for l in 0..labels {
+                            let luck = ((seed + g) * 1009 + d) * 4096 + l * times;
+                            let one = redeal(&s, luck ^ 0xDECC).dev_deck;
+                            for (k, p) in plans.iter().enumerate() {
+                                let mut sums = [0.0; 2];
+                                for t in 0..times {
+                                    let many = redeal(&s, luck + t);
+                                    let fixed = State {
+                                        dev_deck: one,
+                                        ..many
+                                    };
+                                    for (sum, n) in sums.iter_mut().zip([fixed, many]) {
+                                        let n = carry_out(n, p);
+                                        *sum += play_on(n, me, turns, &net, odds, &mut runners);
+                                    }
+                                }
+                                let buys = u8::from(p.moves.contains(&Action::BuyDev));
+                                let [a, b] = sums.map(|x| x / times as f64);
+                                rows += &format!("{g},{d},{k},{buys},{l},{a},{b}\n");
+                            }
+                        }
+                    }
+                    advance(&mut s, &mut bots, &mut legal);
+                }
+                out.lock().unwrap().write_all(rows.as_bytes()).unwrap();
             });
         }
         "fit" | "value" => {
@@ -673,5 +746,69 @@ fn main() {
             std::fs::write(&args[2], best.net().show_from(generation, "search-pilot")).unwrap();
         }
         other => panic!("unknown step {other}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A position partway through the deck.
+    fn midgame() -> State {
+        let mut s = table(32);
+        s.dev_drawn = 9;
+        s
+    }
+
+    #[test]
+    fn each_play_out_shuffles_the_cards_nobody_has_bought() {
+        let s = midgame();
+        let left = s.dev_drawn as usize;
+        let sorted = |d: &[_]| {
+            let mut v: Vec<u8> = d.iter().map(|&c| c as u8).collect();
+            v.sort_unstable();
+            v
+        };
+        let mut next = HashSet::new();
+        for t in 0..12 {
+            let n = redeal(&s, t);
+            assert_eq!(
+                n.dev_deck[..left],
+                s.dev_deck[..left],
+                "a bought card moved"
+            );
+            assert_eq!(sorted(&n.dev_deck[left..]), sorted(&s.dev_deck[left..]));
+            assert_eq!(n, redeal(&s, t), "every plan sees the same shuffle");
+            // The dice are the ones the seed gave before the deck was shuffled.
+            assert_eq!(n.rng.clone().die(), Rng::new(t).die());
+            next.insert(n.dev_deck[left] as u8);
+        }
+        assert!(next.len() > 1, "twelve play-outs all draw the same card");
+    }
+
+    #[test]
+    fn a_bought_card_differs_between_play_outs() {
+        let mut s = midgame();
+        s.phase = Phase::Action;
+        s.dice = [1, 1];
+        let me = s.to_act as usize;
+        for (r, &c) in carranta_core::action::DEV_COST.iter().enumerate() {
+            s.hand[me][r] += c;
+            s.supply[r] -= c;
+        }
+        let plan = Plan {
+            moves: vec![Action::BuyDev],
+            ends_turn: true,
+            seen: [0.0; FEATURES],
+            score: 0,
+        };
+        let drawn: HashSet<_> = (0..12)
+            .map(|t| {
+                let n = carry_out(redeal(&s, t), &plan);
+                assert_eq!(n.dev_drawn, s.dev_drawn + 1, "the card was bought");
+                (n.dev_held[me], n.dev_fresh[me])
+            })
+            .collect();
+        assert!(drawn.len() > 1);
     }
 }
