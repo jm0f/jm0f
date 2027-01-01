@@ -38,6 +38,9 @@ struct Section {
     config: Config,
     /// Whether a person sat in any of these games.
     people: bool,
+    /// Whether the page also has games under newer rules, which these then
+    /// have to be told apart from.
+    earlier: bool,
     corpus: Corpus,
 }
 
@@ -75,6 +78,7 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
                 sections.push(Section {
                     config,
                     people,
+                    earlier: false,
                     corpus: Corpus::new(config),
                 });
                 sections.last_mut().expect("just pushed")
@@ -84,6 +88,11 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         // sizes are the corpus questions, and the per-game p-value already
         // has a home on the game's own report.
         section.corpus.add(&log, 0);
+    }
+
+    let newest = sections.iter().map(|s| s.config.rules_version).max();
+    for s in &mut sections {
+        s.earlier = Some(s.config.rules_version) < newest;
     }
 
     // People first, because those sections are the small ones this page
@@ -328,11 +337,7 @@ fn section_title(s: &Section) -> String {
     format!(
         "{:?} market · <a style=\"color:var(--primary);text-underline-offset:.15em\" href=\"/blog/the-rules\">{}</a> · {}",
         s.config.trade_mode,
-        if s.config.rules_version == carranta_record::RULES_VERSION {
-            "Carranta rules"
-        } else {
-            "earlier rules"
-        },
+        if s.earlier { "earlier rules" } else { "rules" },
         if s.people {
             "with people at the table"
         } else {
@@ -557,7 +562,16 @@ mod tests {
     /// Play one out and save it, the way the server would, with the chairs
     /// spelling out who sat where.
     fn played(seed: u64, mode: TradeMode, chairs: Vec<Chair>) -> Saved {
-        let mut s = Session::new(4, seed, mode);
+        finish(Session::new(4, seed, mode), chairs)
+    }
+
+    /// Bots only, under a given revision of the rules.
+    fn under(seed: u64, rules: u16) -> Saved {
+        let s = Session::resume(4, seed, TradeMode::Full, rules, &[]).expect("a fresh table");
+        finish(s, bots())
+    }
+
+    fn finish(mut s: Session, chairs: Vec<Chair>) -> Saved {
         for _ in 0..2000 {
             let v = s.version();
             if s.choices().is_empty() || s.act(0, v).is_err() {
@@ -566,14 +580,14 @@ mod tests {
         }
         let (seats, dealt, mode) = s.table();
         Saved {
-            id: game_id(seed),
+            id: game_id(dealt),
             seats,
             seed: dealt,
             mode,
-            rules: carranta_core::state::RULES_VERSION,
+            rules: s.rules(),
             name: String::new(),
             by: String::new(),
-            dealt: seed,
+            dealt,
             winner: s.winner(),
             setup: Setup {
                 chairs,
@@ -624,11 +638,29 @@ mod tests {
             ..html.rfind("paneSeats").expect("a seats pane")];
         assert_eq!(
             overview
-                .matches("href=\"/blog/the-rules\">Carranta rules</a>")
+                .matches("href=\"/blog/the-rules\">rules</a>")
                 .count(),
             2
         );
         assert!(overview.contains(">Activity</h3>"), "the all-games graph");
+    }
+
+    #[test]
+    fn rules_are_called_earlier_only_beside_newer_ones() {
+        let link = |rules: &[u16], name: &str| {
+            let history: Vec<Saved> = (1u64..)
+                .zip(rules)
+                .map(|(seed, &r)| under(seed, r))
+                .collect();
+            page(&history, &NoAliases, &nobody_who())
+                .matches(&format!("the-rules\">{name}</a>"))
+                .count()
+        };
+        assert!(link(&[2], "rules") > 0);
+        assert_eq!(link(&[2], "earlier rules"), 0);
+        let both = link(&[2, 3], "rules");
+        assert!(both > 0);
+        assert_eq!(link(&[2, 3], "earlier rules"), both);
     }
 
     #[test]
