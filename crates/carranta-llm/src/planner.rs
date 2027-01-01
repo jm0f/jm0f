@@ -9,7 +9,12 @@
 //! It is only ever shown the position its chair may know ([`veil`]), which is
 //! how it was measured too.
 //!
-//! The slowest moves take tens of milliseconds, so they are worked out aside.
+//! [`Planner::racing`] is the same player with its four setup moves chosen by
+//! [`race_opening`]. Over 400 boards that beat the planner's own opening in
+//! 56.1% of games, and won 4.5 and 5.6 points more alone against three others.
+//!
+//! The slowest moves take tens of milliseconds, and an opening by the race up to
+//! half a second, so they are worked out aside.
 //! Another network or another [`Search`] makes a different player, and needs a
 //! version of its own.
 
@@ -23,6 +28,8 @@ use carranta_core::Action;
 use carranta_core::state::State;
 
 use crate::aside::Aside;
+use crate::race::race_opening;
+use crate::reach::setting_up;
 use crate::veil::veil;
 
 /// Long enough for most moves, and about what a champion takes.
@@ -42,6 +49,7 @@ fn search() -> Search {
 pub struct Planner {
     bot: Arc<Mutex<DeepHeuristic>>,
     aside: Aside,
+    race: bool,
 }
 
 fn hold(bot: &Mutex<DeepHeuristic>) -> MutexGuard<'_, DeepHeuristic> {
@@ -53,6 +61,38 @@ impl Planner {
         Planner {
             bot: Arc::new(Mutex::new(DeepHeuristic::with_net(net, seed, search()))),
             aside: Aside::default(),
+            race: false,
+        }
+    }
+
+    /// The same, opening by the race to ten points.
+    pub fn racing(net: Net, seed: u64) -> Self {
+        Planner {
+            race: true,
+            ..Self::new(net, seed)
+        }
+    }
+
+    /// Whether it opens by the race.
+    pub fn races(&self) -> bool {
+        self.race
+    }
+
+    /// What it does here, as something that can be worked out anywhere.
+    fn decision(
+        &self,
+        state: &State,
+        legal: &[Action],
+    ) -> impl FnOnce() -> Action + Send + 'static {
+        let (bot, legal, s) = (self.bot.clone(), legal.to_vec(), *state);
+        let race = self.race && setting_up(state) && legal.len() > 1;
+        move || {
+            let me = s.decider() as usize;
+            if race {
+                race_opening(&s, me, &legal)
+            } else {
+                hold(&bot).choose(&veil(&s, me), &legal)
+            }
         }
     }
 
@@ -62,10 +102,8 @@ impl Planner {
         if legal.len() < 2 {
             return true;
         }
-        let (bot, legal) = (self.bot.clone(), legal.to_vec());
-        let seen = veil(state, state.decider() as usize);
-        self.aside
-            .ready(state, PATIENCE, move || hold(&bot).choose(&seen, &legal))
+        let work = self.decision(state, legal);
+        self.aside.ready(state, PATIENCE, work)
     }
 }
 
@@ -73,9 +111,10 @@ impl Policy for Planner {
     /// Works the move out on the spot when `ready_move` was not asked first,
     /// which is a table being played out with nobody at it.
     fn choose(&mut self, state: &State, legal: &[Action]) -> Action {
-        self.aside.take(state).unwrap_or_else(|| {
-            hold(&self.bot).choose(&veil(state, state.decider() as usize), legal)
-        })
+        match self.aside.take(state) {
+            Some(a) => a,
+            None => self.decision(state, legal)(),
+        }
     }
 
     fn accepts(&mut self, state: &State, seat: usize, offer: usize) -> bool {
@@ -119,6 +158,33 @@ mod tests {
             assert_eq!(a, measured.choose(&s, &legal));
             s.apply(a).unwrap();
         }
+    }
+
+    #[test]
+    fn racing_it_opens_by_the_race_and_then_plays_as_itself() {
+        let mut s = Market::Live.open(3);
+        let mut racing = Planner::racing(net(), 7);
+        let mut plain = Planner::new(net(), 7);
+        let (mut legal, mut opened) = (Vec::new(), 0);
+        for _ in 0..40 {
+            s.legal_into(&mut legal);
+            let me = s.decider() as usize;
+            let want = if setting_up(&s) {
+                // A few will do, and unoptimized the rest are slow.
+                legal.truncate(3);
+                opened += 1;
+                race_opening(&s, me, &legal)
+            } else {
+                plain.choose(&s, &legal)
+            };
+            let began = Instant::now();
+            while !racing.ready_move(&s, &legal) {
+                assert!(began.elapsed() < Duration::from_secs(30));
+            }
+            assert_eq!(racing.choose(&s, &legal), want);
+            s.apply(want).unwrap();
+        }
+        assert_eq!(opened, 16);
     }
 
     #[test]

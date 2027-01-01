@@ -741,12 +741,18 @@ impl Session {
         self.open_the_market();
     }
 
-    /// The same for a network that judges whole turns.
-    pub fn seat_planner(&mut self, seat: u8, net: &Net, generation: u32) {
+    /// The same for a network that judges whole turns, opening by the race to
+    /// ten points if `race`.
+    pub fn seat_planner(&mut self, seat: u8, net: &Net, generation: u32, race: bool) {
         let Some(slot) = self.bots.get_mut(seat as usize) else {
             return;
         };
-        let planner = Planner::new(net.clone(), seat_seed(self.seed, seat));
+        let (net, seed) = (net.clone(), seat_seed(self.seed, seat));
+        let planner = if race {
+            Planner::racing(net, seed)
+        } else {
+            Planner::new(net, seed)
+        };
         *slot = Brain::Planner(Box::new(planner), generation);
         self.open_the_market();
     }
@@ -847,8 +853,13 @@ impl Session {
             Some(Brain::Racer(_, generation)) => {
                 format!("{}@{generation}", carranta_bot::RACER)
             }
-            Some(Brain::Planner(_, generation)) => {
-                format!("{}@{generation}", carranta_bot::PLANNER)
+            Some(Brain::Planner(p, generation)) => {
+                let name = if p.races() {
+                    carranta_bot::PLANNER_RACE
+                } else {
+                    carranta_bot::PLANNER
+                };
+                format!("{name}@{generation}")
             }
             Some(Brain::Model(m)) => m.agent().to_string(),
             _ => format!("{}@{}", carranta_bot::HOUSE, carranta_bot::HOUSE_VERSION),
@@ -3021,8 +3032,10 @@ mod tests {
         let (net, _) = Net::parse(text).expect("a network");
         let mut s = Session::new(4, 21, TradeMode::Full).with_people(&[]);
         for seat in 0..4 {
-            s.seat_planner(seat, &net, 4);
-            assert_eq!(s.agent_of(seat), "planner@4");
+            let race = seat % 2 == 1;
+            s.seat_planner(seat, &net, 4, race);
+            let name = if race { "planner-race@4" } else { "planner@4" };
+            assert_eq!(s.agent_of(seat), name);
         }
         let began = std::time::Instant::now();
         while s.winner().is_none() {

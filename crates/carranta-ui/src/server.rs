@@ -958,6 +958,8 @@ pub enum Plays {
     Race,
     /// Judging whole turns, in the search it was fitted in: `planner@N`.
     Planner,
+    /// The same with its setup moves chosen by the race: `planner-race@N`.
+    PlannerRace,
 }
 
 impl Plays {
@@ -966,6 +968,15 @@ impl Plays {
         match run {
             Some(carranta_bot::PLANNER) => Plays::Planner,
             _ => Plays::Network,
+        }
+    }
+
+    /// The same network opening by the race, if it does not already.
+    fn racing(self) -> Option<Self> {
+        match self {
+            Plays::Network => Some(Plays::Race),
+            Plays::Planner => Some(Plays::PlannerRace),
+            Plays::Race | Plays::PlannerRace => None,
         }
     }
 }
@@ -977,6 +988,7 @@ impl Champion {
             Plays::Network => carranta_bot::TRAINED,
             Plays::Race => carranta_bot::RACER,
             Plays::Planner => carranta_bot::PLANNER,
+            Plays::PlannerRace => carranta_bot::PLANNER_RACE,
         };
         format!("{name}@{}", self.generation)
     }
@@ -985,7 +997,8 @@ impl Champion {
         match self.plays {
             Plays::Network => session.seat_trained(seat, &self.net, self.generation),
             Plays::Race => session.seat_racer(seat, &self.net, self.generation),
-            Plays::Planner => session.seat_planner(seat, &self.net, self.generation),
+            Plays::Planner => session.seat_planner(seat, &self.net, self.generation, false),
+            Plays::PlannerRace => session.seat_planner(seat, &self.net, self.generation, true),
         }
     }
 }
@@ -998,8 +1011,10 @@ impl Champion {
 /// names its run, so two runs' shared generation numbers stop reading as one
 /// lineage.
 fn label_of(c: &Champion) -> String {
-    if c.plays == Plays::Planner {
-        return format!("Planner v{}", c.generation);
+    match c.plays {
+        Plays::Planner => return format!("Planner v{}", c.generation),
+        Plays::PlannerRace => return format!("Planner v{} · race opening", c.generation),
+        Plays::Network | Plays::Race => {}
     }
     let name = match &c.run {
         Some(run) => {
@@ -1087,19 +1102,22 @@ impl Server {
     /// in for it: the strongest champion, whichever is declared so. One that
     /// opens by the race stands in as its network alone, which answers at once:
     /// a stand-in is asked for when a table has waited long enough already. A
-    /// planner keeps its search, which its network is no good without.
+    /// planner keeps its search, which its network is no good without, and
+    /// plans its own opening, which is quicker than the race.
     fn model_chair(&self, m: &crate::jev::Model, seed: u64) -> carranta_llm::live::RemoteSeat {
         use carranta_bot::policy_net::DeepNetPolicy;
         let Some(c) = self.flagship() else {
             return m.seat(seed, None);
         };
         let mut c = c.clone();
-        let policy: Box<dyn carranta_bot::Policy + Send> = if c.plays == Plays::Planner {
-            Box::new(carranta_llm::planner::Planner::new(c.net.clone(), seed))
-        } else {
-            c.plays = Plays::Network;
-            Box::new(DeepNetPolicy::new(c.net.clone(), seed))
-        };
+        let policy: Box<dyn carranta_bot::Policy + Send> =
+            if matches!(c.plays, Plays::Planner | Plays::PlannerRace) {
+                c.plays = Plays::Planner;
+                Box::new(carranta_llm::planner::Planner::new(c.net.clone(), seed))
+            } else {
+                c.plays = Plays::Network;
+                Box::new(DeepNetPolicy::new(c.net.clone(), seed))
+            };
         m.seat(seed, Some((policy, &label_of(&c))))
     }
 
@@ -1136,13 +1154,14 @@ impl Server {
 
     /// Make sure `agent` can be seated, and answer whether it can.
     ///
-    /// `racer@N` is the network of `trained@N` opening by the race, which needs
-    /// no file of its own: naming it here is what puts it on the list.
+    /// `racer@N` is the network of `trained@N` opening by the race, and
+    /// `planner-race@N` is `planner@N` doing so. Neither needs a file of its
+    /// own: naming it here is what puts it on the list.
     #[must_use]
     pub fn with_seatable(mut self, agent: &str) -> (Self, bool) {
-        let racer = (self.champions.iter().filter(|c| c.plays == Plays::Network)).find_map(|c| {
+        let racer = self.champions.iter().find_map(|c| {
             let r = Champion {
-                plays: Plays::Race,
+                plays: c.plays.racing()?,
                 ..c.clone()
             };
             (r.agent() == agent).then_some(r)
@@ -1157,7 +1176,7 @@ impl Server {
     }
 
     /// Name the champion an empty chair plays when the link says nothing:
-    /// `trained@N`, `racer@N` or `planner@N`.
+    /// `trained@N`, `racer@N`, `planner@N` or `planner-race@N`.
     ///
     /// Answers whether the generation is one this server actually holds, so a
     /// caller can refuse to start rather than run on with a default that
@@ -4392,14 +4411,24 @@ mod tests {
         };
         let mut both = server();
         both.champions.push(old);
-        let (led, known) = both.with_flagship("planner@4");
+        let (led, known) = both.with_flagship("planner-race@4");
         assert!(known);
+        assert_eq!(led.roster()[0].1, "Planner v4 · race opening");
         let (led, known) = led.with_seatable("racer@12");
         assert!(known);
         let names: Vec<String> = led.roster().into_iter().map(|r| r.0).collect();
-        assert_eq!(names, ["planner@4", "house@1", "trained@12", "racer@12"]);
+        assert_eq!(
+            names,
+            [
+                "planner-race@4",
+                "house@1",
+                "planner@4",
+                "trained@12",
+                "racer@12"
+            ]
+        );
         let id = led.deal("bot2=racer@12", "keytest0000000000");
-        assert_eq!(seat_agent(&led, &id, 1), "planner@4");
+        assert_eq!(seat_agent(&led, &id, 1), "planner-race@4");
         assert_eq!(seat_agent(&led, &id, 2), "racer@12");
         // Its network is not one to play any other way.
         assert!(!server().with_flagship("racer@4").1);

@@ -208,6 +208,10 @@ pub const RACER: &str = "racer";
 /// naming this as its run.
 pub const PLANNER: &str = "planner";
 
+/// The same with its setup moves chosen by the race to ten points, as
+/// [`RACER`] is to [`TRAINED`].
+pub const PLANNER_RACE: &str = "planner-race";
+
 /// The heuristic policy.
 ///
 /// Deterministic: the same position yields the same move. Exact ties break on
