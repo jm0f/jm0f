@@ -9,6 +9,7 @@ summary: Our bots used to choose one move at a time. The new one thinks its turn
 - **It’s our strongest bot so far.** Two planners against two of our previous default won 83% of 1,200 games, where 50% is even.
 - **Most of the gain came from planning, not from training.** A search with hand-written judgement already beat bot 1798 clearly.
 - **Training added to that, and then slowed down.** The first two rounds helped a lot, the next two a little, and we couldn’t show that the fifth helped at all.
+- **A different opening made it stronger still.** It now places its first settlements and roads by the race to ten points.
 - **It now plays every empty seat,** unless you pick another bot in the lobby. The previous default is still there.
 
 ## One move at a time
@@ -21,7 +22,7 @@ Our bots saw little of that. The [house bot](/blog/how-we-trained-the-bots) scor
 
 The planner tries its most promising moves, then the most promising moves after those, up to three in a row. It judges the position at the end of each line, and then plays the first move of the best one. After every move it thinks again.
 
-- **While setting up,** it plays the rest of the opening out for its 12 most promising spots.
+- **While setting up,** it played the rest of the opening out for its 12 most promising spots. We’ve since replaced this part, as you’ll see below.
 - **Before rolling,** it averages over every total the dice could show.
 - **Trades with other players** are followed to the end of the turn, as if they’d been accepted.
 - **It doesn’t peek.** It never sees what the others hold, only what anybody at the table could count. If a move would draw a card, steal one or roll the dice, it stops there, since it can’t know what comes up.
@@ -60,7 +61,7 @@ Round 5 might be slightly better, but we couldn’t show it, so we stopped and k
 
 ## How strong it is
 
-Once the planner was in the lobby, we tested it again exactly as it plays there, on new boards.
+Once the planner was in the lobby, we tested it again exactly as it played there, on new boards. In this chapter it still plans its own opening.
 
 <figure>
 <div class="span" style="--c:#E8542F"><span>Bot 1798, our previous default<small>1,200 games</small></span><span class="on"><i class="even" style="left:50.0%"></i><i class="from" style="left:81.1%;width:4.6%"></i><i class="at" style="left:83.4%"></i></span><b>83%</b></div>
@@ -83,7 +84,30 @@ It also holds up alone:
 <figcaption>Share of games won by one planner against three of each bot, with 95% intervals. The scale runs from 0 to 100%, and the dashed line marks 25%, an even share.</figcaption>
 </figure>
 
-The previous default is bot 1798, choosing its opening by [the race to ten points](/blog/jev-race), a calculation we first built for Jev. The planner doesn’t use it. It plans its own opening.
+The previous default is bot 1798, choosing its opening by [the race to ten points](/blog/jev-race), a calculation we first built for Jev.
+
+## A better opening
+
+That calculation had made bot 1798 stronger, so we gave it to the planner too. It estimates how many rounds each place is likely to need to reach ten points, and picks the fastest. It chooses the planner’s two settlements and two roads. After that, the planner plays as before.
+
+The planner that opens by the race beat the planner that plans its own opening in **56.1% of 2,400 games**, with a margin from 53.9% to 58.2%.
+
+Beating yourself isn’t enough, so it also had to do better against other bots. We set that rule before we started. Each version played alone against three opponents, on the same 400 boards:
+
+<figure>
+<div class="span" style="--c:#E8542F"><span>Three of our previous default<small>1,600 games each</small></span><span class="on"><i class="even" style="left:16.7%"></i><i class="from" style="left:26.7%;width:55.0%"></i><i class="at" style="left:54.2%"></i></span><b>+4.5</b></div>
+<div class="span" style="--c:#2CA7BA"><span>Three 1905s<small>1,600 games each</small></span><span class="on"><i class="even" style="left:16.7%"></i><i class="from" style="left:35.0%;width:56.7%"></i><i class="at" style="left:63.3%"></i></span><b>+5.6</b></div>
+<figcaption>Change in the planner’s share of wins when it opens by the race, in percentage points, with 95% intervals. The scale runs from −2 to +10, and the dashed line marks no change.</figcaption>
+</figure>
+
+| Alone against | Its own opening | Race opening |
+| --- | ---: | ---: |
+| Three of our previous default | 57.5% | 62.0% |
+| Three 1905s | 59.0% | 64.6% |
+
+Both gains are clear. It also beat the specialist, bot 642, a little more often: 94% instead of 91% on the same 200 boards. So this is the version that plays the empty seats. In the lobby it’s called “Planner v4 · race opening”. The one that plans its own opening is there as “Planner v4”.
+
+It’s a humbling result. The planner’s own way plays its 12 most promising spots out to the end of the opening. Asking how soon each place could win still does better.
 
 ## What this doesn’t show
 
@@ -94,5 +118,5 @@ The previous default is bot 1798, choosing its opening by [the race to ten point
 ## What’s next
 
 - **Play against it.** Open a table, leave the bots as they are, and see how you do. Finished games count in [the same ranking](/blog/how-we-rank-players) as everybody else’s.
-- **Try the other opening.** The race to ten points made bot 1798 stronger, and it might do the same here.
+- **Train it with its new opening.** It learned from games that began with its own openings, and it now starts from different positions.
 - **Train differently.** More rounds of the same won’t bring much. Longer play-outs or more plans at each decision might.

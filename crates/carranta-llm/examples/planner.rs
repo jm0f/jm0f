@@ -10,6 +10,10 @@
 //! `--flat`, as the exploiter gen-642 always has been. Two against two over all six
 //! seatings of a board, or `--solo` from all four chairs against three. A board
 //! is one observation, so the interval is over boards.
+//!
+//! `--race` has the planner open by the race to ten points, and plays the same
+//! boards without it too, to say what that is worth. With `--against planner`
+//! the two meet each other instead.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -35,7 +39,8 @@ const PAIRS: [[bool; 4]; 6] = [
 /// The same opening comes up in many of the games on a board.
 type Known = Mutex<HashMap<(u8, [u64; 4], [u128; 4]), Action>>;
 
-struct Racer<'a>(DeepNetPolicy, &'a Known);
+/// Opens by the race and then plays as what it holds.
+struct Racer<'a>(Box<dyn Policy>, &'a Known);
 
 impl Policy for Racer<'_> {
     fn choose(&mut self, s: &State, legal: &[Action]) -> Action {
@@ -67,13 +72,14 @@ fn load(path: &str) -> Net {
 
 fn main() {
     let (mut boards, mut seed, mut threads, mut solo) = (200usize, 15_000_000u64, 2usize, false);
-    let (mut against, mut flat) = (String::from("racer"), false);
+    let (mut against, mut flat, mut race) = (String::from("racer"), false, false);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut v = || args.next().expect("a value");
         match a.as_str() {
             "--solo" => solo = true,
             "--flat" => flat = true,
+            "--race" => race = true,
             "--against" => against = v(),
             "--boards" => boards = v().parse().unwrap(),
             "--seed" => seed = v().parse().unwrap(),
@@ -83,14 +89,13 @@ fn main() {
     }
     let planner = load("bots/planner-4.net");
     let field = match against.as_str() {
-        "house" => None,
+        "house" | "planner" => None,
         "racer" => Some(load("bots/trained-1798.net")),
         file => Some(load(file)),
     };
     let next = AtomicUsize::new(0);
     let shares = Mutex::new(Vec::new());
-    let board = |board: u64| {
-        let known = Known::default();
+    let board = |board: u64, race: bool, known: &Known| {
         let mut won = 0;
         let n = if solo { 4 } else { 6 };
         for k in 0..n {
@@ -103,10 +108,17 @@ fn main() {
                 .map(|s| {
                     let own = board.wrapping_mul(31).wrapping_add(s as u64 + 1);
                     match &field {
-                        _ if mine[s] => Box::new(Planner::new(planner.clone(), own)) as _,
-                        None => Box::new(Heuristic::new(own)) as Box<dyn Policy>,
+                        _ if mine[s] && race => {
+                            let p = Planner::new(planner.clone(), own);
+                            Box::new(Racer(Box::new(p), known)) as Box<dyn Policy + '_>
+                        }
+                        _ if mine[s] || against == "planner" => {
+                            Box::new(Planner::new(planner.clone(), own))
+                        }
+                        None => Box::new(Heuristic::new(own)),
                         Some(n) if against == "racer" => {
-                            Box::new(Racer(DeepNetPolicy::new(n.clone(), own), &known))
+                            let bot = DeepNetPolicy::new(n.clone(), own);
+                            Box::new(Racer(Box::new(bot), known))
                         }
                         Some(n) if flat => Box::new(NetPolicy::new(n.clone(), own)),
                         Some(n) => Box::new(DeepNetPolicy::new(n.clone(), own)),
@@ -126,26 +138,43 @@ fn main() {
                     if i >= boards {
                         break;
                     }
-                    let share = board(seed + i as u64);
-                    shares.lock().unwrap().push(share);
+                    let (known, b) = (Known::default(), seed + i as u64);
+                    let share = board(b, race, &known);
+                    let plain = (race && against != "planner").then(|| board(b, false, &known));
+                    shares.lock().unwrap().push((share, plain));
                 }
             });
         }
     });
     let shares = shares.into_inner().unwrap();
-    let n = shares.len() as f64;
-    let mean = shares.iter().sum::<f64>() / n;
-    let var = shares.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0);
-    let half = 1.96 * (var / n).sqrt();
+    let told = |what: &str, xs: Vec<f64>| {
+        let n = xs.len() as f64;
+        let mean = xs.iter().sum::<f64>() / n;
+        let var = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0);
+        let half = 1.96 * (var / n).sqrt();
+        println!(
+            "{what}: {:.1}% [{:.1}, {:.1}]",
+            100.0 * mean,
+            100.0 * (mean - half),
+            100.0 * (mean + half)
+        );
+    };
     println!(
-        "against {against}{}: {:.1}% [{:.1}, {:.1}], {boards} boards, {} games, {}% is even",
+        "against {against}{}, {boards} boards, {} games each way, {}% is even",
         if solo { ", alone" } else { "" },
-        100.0 * mean,
-        100.0 * (mean - half),
-        100.0 * (mean + half),
         boards * if solo { 4 } else { 6 },
         if solo { 25 } else { 50 },
     );
+    let name = if race { "race opening" } else { "planner" };
+    told(name, shares.iter().map(|x| x.0).collect());
+    if shares.iter().any(|x| x.1.is_some()) {
+        told(
+            "its own opening",
+            shares.iter().filter_map(|x| x.1).collect(),
+        );
+        let gain = shares.iter().filter_map(|x| Some(x.0 - x.1?));
+        told("difference", gain.collect());
+    }
 }
 
 fn play(board: u64, seats: &mut [Box<dyn Policy + '_>]) -> Option<u8> {

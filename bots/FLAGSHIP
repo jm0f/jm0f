@@ -63,7 +63,15 @@
 #   solo vs racers   59.9% [56.4, 63.3]
 # The run that made it stopped at round 5, which could not be shown to beat it.
 #
+# planner-race@4, measured 2027-01-01: the same with its four setup moves chosen
+# by the race to ten points. 400 boards an axis and 200 for gen-642, by `--example planner --race`,
+# the last three on the same boards with each opening:
+#   vs planner@4         56.1% [53.9, 58.2]
+#   solo vs racers       62.0%  (57.5%)  difference +4.5 [1.2, 7.8]
+#   solo vs 1905s        64.6%  (59.0%)  difference +5.6 [2.2, 9.0]
+#   vs gen-642           94.1%  (91.4%)  difference +2.7 [0.4, 5.0]
+#
 # The first line below plays the empty chairs. Any after it have no file of
 # their own and stay on the list for the tables and links that name them.
-planner@4
+planner-race@4
 racer@1798
