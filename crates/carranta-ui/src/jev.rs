@@ -13,8 +13,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use carranta_bot::net::Net;
-use carranta_bot::policy_net::DeepNetPolicy;
+use carranta_bot::Policy;
 use carranta_llm::jev::{self, Jev};
 use carranta_llm::live::{RemoteSeat, Service};
 use carranta_llm::menu::PROMPT_VERSION;
@@ -99,12 +98,10 @@ impl Model {
 
     /// A chair for it. `stand_in` is the champion that decides when it cannot,
     /// with the name a reader knows it by; without one the house bot does.
-    pub fn seat(&self, seed: u64, stand_in: Option<(&Net, &str)>) -> RemoteSeat {
+    pub fn seat(&self, seed: u64, stand_in: Option<(Box<dyn Policy + Send>, &str)>) -> RemoteSeat {
         let seat = RemoteSeat::new(self.service.clone(), &self.agent(), seed);
         match stand_in {
-            Some((net, name)) => {
-                seat.with_stand_in(Box::new(DeepNetPolicy::new(net.clone(), seed)), name)
-            }
+            Some((policy, name)) => seat.with_stand_in(policy, name),
             None => seat,
         }
     }

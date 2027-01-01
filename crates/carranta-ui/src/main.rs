@@ -162,20 +162,22 @@ fn main() {
             };
             // Two files of one generation are one player named twice, and a
             // lobby offering it twice would present self-play as a matchup.
-            if champions.iter().any(|c| c.generation == generation) {
+            let champion = carranta_ui::server::Champion {
+                generation,
+                net,
+                plays: carranta_ui::server::Plays::of(run.as_deref()),
+                run,
+            };
+            let agent = champion.agent();
+            if champions.iter().any(|c| c.agent() == agent) {
                 eprintln!(
-                    "{} is trained@{generation}, which is already loaded: champions are told \
+                    "{} is {agent}, which is already loaded: champions are told \
                      apart by their generation, so two of one are not two players",
                     path.display()
                 );
                 std::process::exit(1);
             }
-            champions.push(carranta_ui::server::Champion {
-                generation,
-                net,
-                run,
-                race: false,
-            });
+            champions.push(champion);
         }
         server = server.with_champions(champions);
         // Which of them an empty chair plays. Declared in a file beside them
@@ -185,7 +187,8 @@ fn main() {
         // same claim. A named generation that is not loaded stops the server,
         // for the same reason an unreadable champion file does.
         if let Some(dir) = &bots {
-            if let Some(agent) = flagship_declared(&dir.join("FLAGSHIP")) {
+            let mut declared = flagship_declared(&dir.join("FLAGSHIP")).into_iter();
+            if let Some(agent) = declared.next() {
                 let (s, known) = server.with_flagship(&agent);
                 server = s;
                 if !known {
@@ -198,6 +201,19 @@ fn main() {
                     std::process::exit(1);
                 }
                 println!("  empty chairs play {agent}");
+            }
+            // Any after it are players with no file of their own that stay on
+            // the list, for the tables and links that name them.
+            for agent in declared {
+                let (s, known) = server.with_seatable(&agent);
+                server = s;
+                if !known {
+                    eprintln!(
+                        "{} keeps {agent}, which is not loaded",
+                        dir.join("FLAGSHIP").display()
+                    );
+                    std::process::exit(1);
+                }
             }
         }
         let named: Vec<String> = server.roster().into_iter().map(|(id, _)| id).collect();
@@ -230,26 +246,32 @@ fn main() {
     server.serve(listener);
 }
 
-/// The player a `FLAGSHIP` file names, if the file is there and says one: a
-/// generation, or `racer@` and a generation for that network opening by the race.
+/// The players a `FLAGSHIP` file names, one to a line, the default first: a
+/// generation, `racer@` and a generation for that network opening by the race,
+/// or `planner@` and its version. A line that says none of these ends the list.
 ///
 /// Blank lines and `#` comments are skipped, so the file can carry the
 /// measurement that earned the place beside the number that took it. No file
 /// is not an error: a catalogue nobody has ranked yet is the state every build
 /// was in before the first champion was measured past the house bot.
-fn flagship_declared(path: &std::path::Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
+fn flagship_declared(path: &std::path::Path) -> Vec<String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
     text.lines()
         .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with('#'))
-        .and_then(|l| l.split_whitespace().next())
-        .and_then(|w| {
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split_whitespace().next())
+        .map_while(|w| {
             let (name, number) = w.split_once('@').unwrap_or((carranta_bot::TRAINED, w));
             let generation: u32 = number.parse().ok()?;
-            [carranta_bot::TRAINED, carranta_bot::RACER]
-                .contains(&name)
-                .then(|| format!("{name}@{generation}"))
+            [
+                carranta_bot::TRAINED,
+                carranta_bot::RACER,
+                carranta_bot::PLANNER,
+            ]
+            .contains(&name)
+            .then(|| format!("{name}@{generation}"))
         })
+        .collect()
 }
 
 #[cfg(test)]
@@ -257,7 +279,7 @@ mod tests {
     use super::flagship_declared;
 
     /// Write one throwaway file and read it back through the parser.
-    fn declared(body: &str) -> Option<String> {
+    fn declared(body: &str) -> Vec<String> {
         let path = std::env::temp_dir().join(format!(
             "carranta-flagship-{}-{}",
             std::process::id(),
@@ -273,10 +295,14 @@ mod tests {
     fn a_declaration_is_a_generation_under_whatever_earned_it() {
         // The file is worth reading as well as parsing: the measurement that
         // won the chair belongs beside the number that took it.
-        let plain = Some("trained@1369".to_string());
+        let plain = ["trained@1369"];
         assert_eq!(declared("1369\n"), plain);
-        assert_eq!(declared("racer@1369\n"), Some("racer@1369".to_string()));
-        assert_eq!(declared("other@1369\n"), None);
+        assert_eq!(declared("racer@1369\n"), ["racer@1369"]);
+        assert_eq!(
+            declared("planner@4\n# kept\nracer@1369\n"),
+            ["planner@4", "racer@1369"]
+        );
+        assert!(declared("other@1369\n").is_empty());
         assert_eq!(
             declared("# vs 1526: -0.159, 55.5%\n\n1369\n"),
             plain,
@@ -291,12 +317,10 @@ mod tests {
         // and an empty file both leave the house bot in the chair, while a
         // file that says something unreadable is a mistake worth surfacing as
         // absent rather than guessing a generation out of.
-        assert_eq!(declared("# nothing but a note\n"), None);
-        assert_eq!(declared(""), None);
-        assert_eq!(declared("strongest\n"), None);
-        assert_eq!(
-            flagship_declared(&std::env::temp_dir().join("carranta-flagship-absent")),
-            None
-        );
+        assert!(declared("# nothing but a note\n").is_empty());
+        assert!(declared("").is_empty());
+        assert!(declared("strongest\n").is_empty());
+        let absent = std::env::temp_dir().join("carranta-flagship-absent");
+        assert!(flagship_declared(&absent).is_empty());
     }
 }

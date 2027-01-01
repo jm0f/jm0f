@@ -946,27 +946,46 @@ pub struct Champion {
     /// The run the file says it came from, for the label a person reads;
     /// nothing keys on it, since the generation is the identity (E-8).
     pub run: Option<String>,
-    /// Whether its setup moves are chosen by the race to ten points instead of
-    /// by the network, which makes it another player: `racer@N`.
-    pub race: bool,
+    pub plays: Plays,
+}
+
+/// How a champion's network is played, which makes it another player.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Plays {
+    /// As the run bred it: `trained@N`.
+    Network,
+    /// With its setup moves chosen by the race to ten points: `racer@N`.
+    Race,
+    /// Judging whole turns, in the search it was fitted in: `planner@N`.
+    Planner,
+}
+
+impl Plays {
+    /// How a file of this run is meant to be played.
+    pub fn of(run: Option<&str>) -> Self {
+        match run {
+            Some(carranta_bot::PLANNER) => Plays::Planner,
+            _ => Plays::Network,
+        }
+    }
 }
 
 impl Champion {
     /// What a game file calls it, and what a lobby sends back to ask for it.
     pub fn agent(&self) -> String {
-        let name = if self.race {
-            carranta_bot::RACER
-        } else {
-            carranta_bot::TRAINED
+        let name = match self.plays {
+            Plays::Network => carranta_bot::TRAINED,
+            Plays::Race => carranta_bot::RACER,
+            Plays::Planner => carranta_bot::PLANNER,
         };
         format!("{name}@{}", self.generation)
     }
 
     fn sit(&self, session: &mut Session, seat: u8) {
-        if self.race {
-            session.seat_racer(seat, &self.net, self.generation);
-        } else {
-            session.seat_trained(seat, &self.net, self.generation);
+        match self.plays {
+            Plays::Network => session.seat_trained(seat, &self.net, self.generation),
+            Plays::Race => session.seat_racer(seat, &self.net, self.generation),
+            Plays::Planner => session.seat_planner(seat, &self.net, self.generation),
         }
     }
 }
@@ -979,6 +998,9 @@ impl Champion {
 /// names its run, so two runs' shared generation numbers stop reading as one
 /// lineage.
 fn label_of(c: &Champion) -> String {
+    if c.plays == Plays::Planner {
+        return format!("Planner v{}", c.generation);
+    }
     let name = match &c.run {
         Some(run) => {
             let pretty = match run.strip_prefix("neat-") {
@@ -989,7 +1011,7 @@ fn label_of(c: &Champion) -> String {
         }
         None => format!("Trained v{}", c.generation),
     };
-    if c.race {
+    if c.plays == Plays::Race {
         format!("{name} · race opening")
     } else {
         name
@@ -1062,20 +1084,23 @@ impl Server {
     }
 
     /// A chair for the model, with the player an empty chair would get standing
-    /// in for it: the strongest champion, whichever is declared so. As the
-    /// network alone, which answers at once: a stand-in is asked for when a
-    /// table has waited long enough already.
+    /// in for it: the strongest champion, whichever is declared so. One that
+    /// opens by the race stands in as its network alone, which answers at once:
+    /// a stand-in is asked for when a table has waited long enough already. A
+    /// planner keeps its search, which its network is no good without.
     fn model_chair(&self, m: &crate::jev::Model, seed: u64) -> carranta_llm::live::RemoteSeat {
-        match self.flagship() {
-            Some(c) => {
-                let network = Champion {
-                    race: false,
-                    ..c.clone()
-                };
-                m.seat(seed, Some((&network.net, &label_of(&network))))
-            }
-            None => m.seat(seed, None),
-        }
+        use carranta_bot::policy_net::DeepNetPolicy;
+        let Some(c) = self.flagship() else {
+            return m.seat(seed, None);
+        };
+        let mut c = c.clone();
+        let policy: Box<dyn carranta_bot::Policy + Send> = if c.plays == Plays::Planner {
+            Box::new(carranta_llm::planner::Planner::new(c.net.clone(), seed))
+        } else {
+            c.plays = Plays::Network;
+            Box::new(DeepNetPolicy::new(c.net.clone(), seed))
+        };
+        m.seat(seed, Some((policy, &label_of(&c))))
     }
 
     /// What this person's tables can choose from: the model too, for somebody
@@ -1105,25 +1130,19 @@ impl Server {
             }
             self.champions.push(c);
         }
-        self.champions.sort_by_key(|c| (c.generation, c.race));
+        self.champions.sort_by_key(|c| (c.generation, c.plays));
         self
     }
 
-    /// Name the champion an empty chair plays when the link says nothing.
+    /// Make sure `agent` can be seated, and answer whether it can.
     ///
-    /// `agent` is `trained@N`, or `racer@N` for the same network opening by the
-    /// race, which needs no file of its own and is added to what can be seated.
-    ///
-    /// Answers whether the generation is one this server actually holds, so a
-    /// caller can refuse to start rather than run on with a default that
-    /// silently fell back to the house bot: a server told to lead with its
-    /// strongest player and quietly not doing so is the kind of wrong nobody
-    /// notices until the games are already recorded.
+    /// `racer@N` is the network of `trained@N` opening by the race, which needs
+    /// no file of its own: naming it here is what puts it on the list.
     #[must_use]
-    pub fn with_flagship(mut self, agent: &str) -> (Self, bool) {
-        let racer = self.champions.iter().find_map(|c| {
+    pub fn with_seatable(mut self, agent: &str) -> (Self, bool) {
+        let racer = (self.champions.iter().filter(|c| c.plays == Plays::Network)).find_map(|c| {
             let r = Champion {
-                race: true,
+                plays: Plays::Race,
                 ..c.clone()
             };
             (r.agent() == agent).then_some(r)
@@ -1134,8 +1153,22 @@ impl Server {
             self = self.with_champions(all);
         }
         let known = self.champion(agent).is_some();
-        self.flagship = known.then(|| agent.to_string());
         (self, known)
+    }
+
+    /// Name the champion an empty chair plays when the link says nothing:
+    /// `trained@N`, `racer@N` or `planner@N`.
+    ///
+    /// Answers whether the generation is one this server actually holds, so a
+    /// caller can refuse to start rather than run on with a default that
+    /// silently fell back to the house bot: a server told to lead with its
+    /// strongest player and quietly not doing so is the kind of wrong nobody
+    /// notices until the games are already recorded.
+    #[must_use]
+    pub fn with_flagship(self, agent: &str) -> (Self, bool) {
+        let (mut server, known) = self.with_seatable(agent);
+        server.flagship = known.then(|| agent.to_string());
+        (server, known)
     }
 
     /// The champion an empty chair plays by default, when one is declared.
@@ -1545,7 +1578,7 @@ impl Server {
             let field: Vec<_> = self
                 .champions
                 .iter()
-                .filter(|c| !c.race)
+                .filter(|c| c.plays == Plays::Network)
                 .map(|c| (c.net.clone(), c.generation))
                 .collect();
             session = session.with_trained(&field);
@@ -3852,7 +3885,7 @@ mod tests {
             generation: 9,
             net: net.clone(),
             run: None,
-            race: false,
+            plays: Plays::Network,
         }]);
         // Offered, not seated: a table that does not ask gets the house bot,
         // which is the default worth having and the one every rating is
@@ -3900,7 +3933,7 @@ mod tests {
             generation: 9,
             net,
             run: None,
-            race: false,
+            plays: Plays::Network,
         }]);
         assert!(again.seat(&id), "the game comes back onto a table");
         {
@@ -3959,7 +3992,7 @@ mod tests {
                     generation: 7,
                     net: net.clone(),
                     run: None,
-                    race: false,
+                    plays: Plays::Network,
                 }])
                 .with_model(Some(model));
             if flagship {
@@ -4064,7 +4097,7 @@ mod tests {
             generation: 7,
             net,
             run: None,
-            race: false,
+            plays: Plays::Network,
         }]);
         let host = "keytest0000000000";
         let id = server.deal("", host);
@@ -4135,7 +4168,7 @@ mod tests {
                 generation: 7,
                 net: net.clone(),
                 run: None,
-                race: false,
+                plays: Plays::Network,
             }]);
             let id = server.deal("bot1=trained@7", host);
             {
@@ -4224,13 +4257,13 @@ mod tests {
                 generation: 12,
                 net: net(5),
                 run: None,
-                race: false,
+                plays: Plays::Network,
             },
             Champion {
                 generation: 40,
                 net: net(9),
                 run: Some("neat-9".to_string()),
-                race: false,
+                plays: Plays::Network,
             },
         ];
 
@@ -4295,7 +4328,7 @@ mod tests {
                     generation: 12,
                     net: net.clone(),
                     run: Some("neat-9".to_string()),
-                    race: false,
+                    plays: Plays::Network,
                 }])
                 .with_flagship("racer@12")
         };
@@ -4329,6 +4362,64 @@ mod tests {
         assert!(again.seat(&id));
         assert_eq!(seat_agent(&again, &id, 1), "racer@12");
         assert_eq!(seat_agent(&again, &id, 2), "trained@12");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_planner_is_offered_seated_and_comes_back_as_itself() {
+        let dir = std::env::temp_dir().join(format!("carranta-planner-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let text = include_str!("../../../bots/planner-4.net");
+        let (net, generation, run) = carranta_bot::net::Net::parse_meta(text).expect("a network");
+        let plays = Plays::of(run.as_deref());
+        let server = || {
+            Server::new(4, 3, TradeMode::Full, &dir).with_champions(vec![Champion {
+                generation,
+                net: net.clone(),
+                run: run.clone(),
+                plays,
+            }])
+        };
+        let first = server();
+        assert_eq!(first.roster()[1], ("planner@4".into(), "Planner v4".into()));
+        // As the default, with the bot it replaced still there for the tables
+        // and links that name it.
+        let old = Champion {
+            generation: 12,
+            plays: Plays::Network,
+            run: None,
+            net: net.clone(),
+        };
+        let mut both = server();
+        both.champions.push(old);
+        let (led, known) = both.with_flagship("planner@4");
+        assert!(known);
+        let (led, known) = led.with_seatable("racer@12");
+        assert!(known);
+        let names: Vec<String> = led.roster().into_iter().map(|r| r.0).collect();
+        assert_eq!(names, ["planner@4", "house@1", "trained@12", "racer@12"]);
+        let id = led.deal("bot2=racer@12", "keytest0000000000");
+        assert_eq!(seat_agent(&led, &id, 1), "planner@4");
+        assert_eq!(seat_agent(&led, &id, 2), "racer@12");
+        // Its network is not one to play any other way.
+        assert!(!server().with_flagship("racer@4").1);
+
+        let host = "keytest0000000000";
+        let id = first.deal("bot1=planner@4", host);
+        assert_eq!(seat_agent(&first, &id, 1), "planner@4");
+        assert_eq!(seat_agent(&first, &id, 2), "house@1", "never by default");
+        assert!(first.set_bot(&id, host, 2, "planner@4").is_ok());
+        {
+            let mut tables = first.tables.lock().unwrap();
+            let t = tables.iter_mut().find(|t| t.id == id).expect("dealt");
+            let v = t.session.version();
+            t.session.act(0, v).expect("the opening is playable");
+        }
+        first.keep(&id);
+        let again = server();
+        assert!(again.seat(&id));
+        assert_eq!(seat_agent(&again, &id, 1), "planner@4");
+        assert_eq!(seat_agent(&again, &id, 2), "planner@4");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4384,13 +4475,13 @@ mod tests {
                 generation: 12,
                 net: champion(5),
                 run: None,
-                race: false,
+                plays: Plays::Network,
             },
             Champion {
                 generation: 40,
                 net: champion(9),
                 run: None,
-                race: false,
+                plays: Plays::Network,
             },
         ];
 
@@ -4447,7 +4538,7 @@ mod tests {
             generation: 40,
             net: champion(9),
             run: None,
-            race: false,
+            plays: Plays::Network,
         }]);
         assert!(half.seat(&id));
         {

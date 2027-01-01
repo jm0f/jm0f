@@ -16,6 +16,7 @@ use carranta_core::state::{
     MAX_OFFERS, MAX_PLAYERS, OFFERS_PER_TURN, Offer, OfferShapes, Phase, State, TradeMode,
 };
 use carranta_llm::live::RemoteSeat;
+use carranta_llm::planner::Planner;
 use carranta_llm::racer::Racer;
 use carranta_record::fog::{Fog, Viewer, fog};
 
@@ -457,6 +458,9 @@ enum Brain {
     /// out takes long enough to be felt, so like a model it is asked whether it
     /// is ready first.
     Racer(Box<Racer>, u32),
+    /// A network that judges whole turns, in the search it was fitted in. Its
+    /// slowest moves are worked out aside, so it too is asked first.
+    Planner(Box<Planner>, u32),
     /// A hosted model (§9.4). The one player here that cannot answer at once,
     /// so it is asked whether it is ready before it is asked for anything:
     /// this code runs under the lock over every table, and waiting here for a
@@ -470,6 +474,7 @@ impl Brain {
             Brain::House(h) => h.choose(state, legal),
             Brain::Trained(n, _) => n.choose(state, legal),
             Brain::Racer(r, _) => r.choose(state, legal),
+            Brain::Planner(p, _) => p.choose(state, legal),
             Brain::Model(m) => m.choose(state, legal),
         }
     }
@@ -479,6 +484,7 @@ impl Brain {
             Brain::House(h) => h.accepts(state, seat, offer),
             Brain::Trained(n, _) => n.accepts(state, seat, offer),
             Brain::Racer(r, _) => r.accepts(state, seat, offer),
+            Brain::Planner(p, _) => p.accepts(state, seat, offer),
             Brain::Model(m) => m.accepts(state, seat, offer),
         }
     }
@@ -488,6 +494,7 @@ impl Brain {
         match self {
             Brain::Model(m) => m.ready_move(state, legal),
             Brain::Racer(r, _) => r.ready_move(state, legal),
+            Brain::Planner(p, _) => p.ready_move(state, legal),
             _ => true,
         }
     }
@@ -734,6 +741,16 @@ impl Session {
         self.open_the_market();
     }
 
+    /// The same for a network that judges whole turns.
+    pub fn seat_planner(&mut self, seat: u8, net: &Net, generation: u32) {
+        let Some(slot) = self.bots.get_mut(seat as usize) else {
+            return;
+        };
+        let planner = Planner::new(net.clone(), seat_seed(self.seed, seat));
+        *slot = Brain::Planner(Box::new(planner), generation);
+        self.open_the_market();
+    }
+
     /// The market the measured players were measured in.
     fn open_the_market(&mut self) {
         self.state.offer_shapes = OfferShapes::Mixed {
@@ -830,6 +847,9 @@ impl Session {
             Some(Brain::Racer(_, generation)) => {
                 format!("{}@{generation}", carranta_bot::RACER)
             }
+            Some(Brain::Planner(_, generation)) => {
+                format!("{}@{generation}", carranta_bot::PLANNER)
+            }
             Some(Brain::Model(m)) => m.agent().to_string(),
             _ => format!("{}@{}", carranta_bot::HOUSE, carranta_bot::HOUSE_VERSION),
         }
@@ -849,7 +869,9 @@ impl Session {
             .bots
             .iter()
             .filter_map(|b| match b {
-                Brain::Trained(_, generation) | Brain::Racer(_, generation) => Some(*generation),
+                Brain::Trained(_, generation)
+                | Brain::Racer(_, generation)
+                | Brain::Planner(_, generation) => Some(*generation),
                 Brain::House(_) | Brain::Model(_) => None,
             })
             .collect();
@@ -2982,6 +3004,32 @@ mod tests {
         }
         assert!(waited >= 16, "every placement was waited for elsewhere");
         assert!(!s.log().iter().any(|l| l.text.contains("decided")));
+    }
+
+    #[test]
+    fn planners_play_a_whole_game_and_it_replays() {
+        // The one the lobby offers: a made-up network has no idea how to win.
+        let text = include_str!("../../../bots/planner-4.net");
+        let (net, _) = Net::parse(text).expect("a network");
+        let mut s = Session::new(4, 21, TradeMode::Full).with_people(&[]);
+        for seat in 0..4 {
+            s.seat_planner(seat, &net, 4);
+            assert_eq!(s.agent_of(seat), "planner@4");
+        }
+        let began = std::time::Instant::now();
+        while s.winner().is_none() {
+            assert!(
+                began.elapsed().as_secs() < 240,
+                "stopped at move {}, {:?}, points {:?}",
+                s.moves().len(),
+                s.state.phase,
+                [0, 1, 2, 3].map(|p| s.state.victory_points(p))
+            );
+            s.tick();
+            assert!(s.winner().is_some() || s.bot_thinking());
+        }
+        let moves = s.moves().to_vec();
+        assert!(Session::replay(4, 21, TradeMode::Full, s.rules(), &moves).is_some());
     }
 
     #[test]
