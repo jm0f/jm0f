@@ -33,6 +33,12 @@ use crate::people::Aliases;
 use crate::report::{CSS, ICON};
 use crate::store::Saved;
 
+/// The oldest rules the page counts games under.
+///
+/// Named rather than taken as the newest in the store: the first game under
+/// new rules would otherwise empty the page of every game before it.
+const OLDEST_RULES: u16 = 2;
+
 /// One configuration's games, people and self-play kept apart.
 struct Section {
     config: Config,
@@ -67,6 +73,9 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
             continue;
         };
         let config = Config::of(&log);
+        if config.rules_version < OLDEST_RULES {
+            continue;
+        }
         let people = has_human(&log);
         let section = match sections
             .iter_mut()
@@ -218,23 +227,17 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         b.push_str(&activity_all(history));
         b.push_str("</div>");
 
-        // The two panes of charts show today's rules only: a second chart for
-        // rules nobody plays any more is not worth the scroll.
-        let charts = |draw: fn(&Section) -> String| {
-            sections
-                .iter()
-                .filter(|s| !s.earlier)
-                .map(draw)
-                .collect::<String>()
-        };
         for (pane, body) in [
             (
                 "Seats",
                 &sections.iter().map(seats_block).collect::<String>(),
             ),
             ("Standings", &standings_pane(&sections, &names)),
-            ("Turns", &charts(turns_block)),
-            ("Dice", &charts(dice_block)),
+            (
+                "Turns",
+                &sections.iter().map(turns_block).collect::<String>(),
+            ),
+            ("Dice", &sections.iter().map(dice_block).collect::<String>()),
         ] {
             let _ = write!(b, "<div class=\"pane pane{pane}\">{body}</div>");
         }
@@ -757,12 +760,23 @@ mod tests {
         assert_eq!(link(&[2], "earlier rules"), 0);
         let both = link(&[2, 3], "rules");
         assert!(both > 0);
-        // Everywhere the newer ones are, but for the two panes of charts.
-        assert_eq!(link(&[2, 3], "earlier rules"), both - 2);
-        let html = page(&[under(1, 2), under(2, 3)], &NoAliases, &nobody_who());
-        let charts = &html[html.rfind("paneTurns").expect("a turns pane")..];
-        assert_eq!(charts.matches("the-rules\">rules</a>").count(), 2);
-        assert!(!charts.contains("earlier rules"));
+        assert_eq!(link(&[2, 3], "earlier rules"), both);
+    }
+
+    #[test]
+    fn games_under_the_first_rules_are_left_out() {
+        let games = [under(1, 1), under(2, 2), under(3, 3)];
+        let all = page(&games, &NoAliases, &nobody_who());
+        let without = page(&games[1..], &NoAliases, &nobody_who());
+        // The same page but for the graph of when games were played, which
+        // counts every one of them.
+        let (from, to) = ("<div class=\"pane paneSeats\">", "</main>");
+        let rest = |h: &str| h[h.find(from).expect("seats")..h.find(to).expect("end")].to_string();
+        assert_eq!(rest(&all), rest(&without));
+        assert!(
+            all.contains("earlier rules"),
+            "the second rules still count"
+        );
     }
 
     #[test]
