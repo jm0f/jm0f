@@ -31,6 +31,7 @@ use carranta_core::action::{Action, CITY_COST, DEV_COST, ROAD_COST, SETTLEMENT_C
 use carranta_core::rng::{Rng, Stream};
 use carranta_core::state::{MAX_PLAYERS, Phase, State, TradeMode};
 
+pub mod deep;
 pub mod features;
 pub mod net;
 pub mod policy_net;
@@ -201,6 +202,11 @@ pub const TRAINED: &str = "trained";
 /// The same champion with its setup moves chosen by the race to ten points
 /// instead of by the network. It plays differently, so it is another player.
 pub const RACER: &str = "racer";
+
+/// A network fitted to judge whole turns, playing in the search it was fitted
+/// in. Its number counts the rounds of that fitting, and its file says so by
+/// naming this as its run.
+pub const PLANNER: &str = "planner";
 
 /// The heuristic policy.
 ///

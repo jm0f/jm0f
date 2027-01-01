@@ -372,7 +372,7 @@ Most of the gain came within three days of the first network run: bot 723 was re
 
 ## Why bot 1798 is the default
 
-*Update, January 2027: our default is still bot 1798’s network, but it now chooses its opening by [how soon it can reach 10 points](/blog/jev-race). That took it from 70.5% to 81.8% of games alone against three house bots, and it beats its old self in 53.6%. Regular 1798 can still be picked at the table.*
+*Update, January 2027: our default is now [a bot that plans its whole turn](/blog/a-bot-that-plans-its-turn). Before that, bot 1798 had learned to choose its opening by [how soon it can reach 10 points](/blog/jev-race). That took it from 70.5% to 81.8% of games alone against three house bots, and it beats its old self in 53.6%. Both versions of 1798 can still be picked at the table.*
 
 On 2 September we made 1905 the default, because it beat 1159 head to head and held its own on the other tests. A day later we took that back. We had only compared it with the bot in the chair. Bot 1798, already released, had never played it.
 

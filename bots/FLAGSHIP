@@ -48,4 +48,22 @@
 #   solo             -1.522            81.8%  (70.5%)
 # It wins every axis 1798 had but one, which it ties, and no longer gives up
 # the solo one.
+#
+# planner@4, measured 2027-01-01: a network fitted to judge whole turns, in the
+# search it was fitted in (carranta-llm, planner.rs), shown only what its chair
+# may know. As the lobby seats it, by `--example planner`, 160 to 400 boards an
+# axis, win shares:
+#   vs racer@1798    83.4% [81.1, 85.7]
+#   vs trained-1905  84.7% [82.4, 87.0]
+#   vs trained-1159  87.4% [85.3, 89.5]
+#   vs trained-196   90.1% [88.1, 92.1]
+#   vs anchor        98.0% [97.1, 98.9]
+#   vs gen-642       91.8% [90.5, 93.1]  (racer@1798: 81.3%, same boards)
+#   solo             92.2% [90.5, 94.0]  (81.8%)
+#   solo vs racers   59.9% [56.4, 63.3]
+# The run that made it stopped at round 5, which could not be shown to beat it.
+#
+# The first line below plays the empty chairs. Any after it have no file of
+# their own and stay on the list for the tables and links that name them.
+planner@4
 racer@1798

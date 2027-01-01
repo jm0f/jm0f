@@ -13,8 +13,7 @@
 //! A change to what [`race_opening`] picks makes a different player, and needs a
 //! name of its own.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
 use carranta_bot::Policy;
 use carranta_bot::net::Net;
@@ -22,31 +21,20 @@ use carranta_bot::policy_net::DeepNetPolicy;
 use carranta_core::Action;
 use carranta_core::state::State;
 
+use crate::aside::Aside;
 use crate::race::race_opening;
 use crate::reach::setting_up;
 
-/// Openings worked out at once over all tables. The others wait their turn, so
-/// that many new tables cannot take every processor from the ones in play.
-const AT_ONCE: usize = 2;
-
-static WORKING: AtomicUsize = AtomicUsize::new(0);
-
-/// What came of the opening for one position.
-enum Opening {
-    Coming(Receiver<Action>),
-    Found(Action),
-}
-
 pub struct Racer {
     bot: DeepNetPolicy,
-    opening: Option<(State, Opening)>,
+    opening: Aside,
 }
 
 impl Racer {
     pub fn new(net: Net, seed: u64) -> Self {
         Racer {
             bot: DeepNetPolicy::new(net, seed),
-            opening: None,
+            opening: Aside::default(),
         }
     }
 
@@ -56,44 +44,11 @@ impl Racer {
         if !setting_up(state) || legal.len() < 2 {
             return true;
         }
-        match &self.opening {
-            Some((s, Opening::Found(_))) if s == state => true,
-            Some((s, Opening::Coming(rx))) if s == state => match rx.try_recv() {
-                Ok(a) => {
-                    self.opening = Some((*state, Opening::Found(a)));
-                    true
-                }
-                Err(TryRecvError::Empty) => false,
-                // The thread is gone without an answer: `choose` works it out.
-                Err(TryRecvError::Disconnected) => true,
-            },
-            _ => {
-                self.opening = start(state, legal).map(|rx| (*state, Opening::Coming(rx)));
-                false
-            }
-        }
+        let (s, moves) = (*state, legal.to_vec());
+        self.opening.ready(state, Duration::ZERO, move || {
+            race_opening(&s, s.decider() as usize, &moves)
+        })
     }
-}
-
-/// Work an opening out on a thread of its own, or nothing when enough are.
-fn start(state: &State, legal: &[Action]) -> Option<Receiver<Action>> {
-    if WORKING.fetch_add(1, Ordering::SeqCst) >= AT_ONCE {
-        WORKING.fetch_sub(1, Ordering::SeqCst);
-        return None;
-    }
-    let (tx, rx) = channel();
-    let (s, moves) = (*state, legal.to_vec());
-    let started = std::thread::Builder::new().spawn(move || {
-        let a = race_opening(&s, s.decider() as usize, &moves);
-        WORKING.fetch_sub(1, Ordering::SeqCst);
-        // Nobody listening means the table moved on, which is fine.
-        let _ = tx.send(a);
-    });
-    if started.is_err() {
-        WORKING.fetch_sub(1, Ordering::SeqCst);
-        return None;
-    }
-    Some(rx)
 }
 
 impl Policy for Racer {
@@ -103,10 +58,9 @@ impl Policy for Racer {
         if !setting_up(state) || legal.len() < 2 {
             return self.bot.choose(state, legal);
         }
-        match self.opening.take() {
-            Some((s, Opening::Found(a))) if s == *state => a,
-            _ => race_opening(state, state.decider() as usize, legal),
-        }
+        self.opening
+            .take(state)
+            .unwrap_or_else(|| race_opening(state, state.decider() as usize, legal))
     }
 
     fn accepts(&mut self, state: &State, seat: usize, offer: usize) -> bool {
@@ -120,7 +74,7 @@ mod tests {
     use crate::arena::Market;
     use carranta_bot::features::FEATURES;
     use carranta_bot::policy_net::DeepNetPolicy;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     fn net() -> Net {
         let out = Net::output_id(FEATURES);
