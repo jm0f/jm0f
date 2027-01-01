@@ -917,7 +917,8 @@ fn turn_bar(study: &Study, who: &[String], place: &[Option<usize>], seats: usize
     let mut b = String::from("<section>");
     b.push_str(&card_head(
         "Time",
-        "A turn is what falls between two ends of turn, and it counts \
+        "A turn is what falls between two ends of turn, or between the last \
+         of them and the win, and it counts \
          everything that landed inside it, the turn holder's or not: a \
          discard, a robbery and an accepted offer all happen in somebody's \
          turn. The setup placements are left out, since they come before \
@@ -3692,7 +3693,10 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
             "seed",
             "What the board was dealt from. The same seed deals the same board.",
         ),
-        ("turns", "Turns played, across every seat."),
+        (
+            "turns",
+            "Turns played, across every seat and the winning one included.",
+        ),
         (
             "actions",
             "Every move the game recorded, trades and rolls included.",
@@ -3705,7 +3709,7 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
             seats.to_string(),
             format!("{:?}", saved.mode).to_lowercase(),
             crate::game::seed_code(saved.seed),
-            r.turns.to_string(),
+            study.turns.len().to_string(),
             r.actions.to_string(),
         ],
         false,

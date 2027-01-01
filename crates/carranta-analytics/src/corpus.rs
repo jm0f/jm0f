@@ -258,7 +258,8 @@ impl Corpus {
         };
 
         self.games += 1;
-        self.turns += summary.turns as u64;
+        // The winning turn is a turn, though nobody gets to end it.
+        self.turns += u64::from(summary.turns) + u64::from(summary.winner.is_some());
         let seats = summary.players as usize;
         for p in 0..seats {
             self.seat_games[p] += 1;

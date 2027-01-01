@@ -1294,7 +1294,7 @@ impl Server {
                 mode: t.session.table().2,
                 public: t.session.is_public(),
                 started: !t.session.moves().is_empty(),
-                turns: t.session.turn_no(),
+                turns: t.session.turn_of_play(),
                 winner: t.session.winner(),
                 age: now().saturating_sub(t.dealt),
                 mine: !player.is_empty() && t.by == player,
