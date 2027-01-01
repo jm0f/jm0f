@@ -1,0 +1,9 @@
+name = "carranta"
+defaultTargets = ["Carranta", "check"]
+
+[[lean_lib]]
+name = "Carranta"
+
+[[lean_exe]]
+name = "check"
+root = "Check"

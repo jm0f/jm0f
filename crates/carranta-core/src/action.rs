@@ -501,18 +501,24 @@ impl State {
                 if hex == self.robber || hex as usize >= HEX_COUNT {
                     return Err(Illegal::RobberMustMove);
                 }
+                // Only an opponent standing on the hex may be robbed, and if
+                // there is one the robbery is not optional (R-6.4). Asked
+                // before the robber moves, so a refusal leaves it where it was.
+                let stands = |q: usize| {
+                    q != p
+                        && q < self.players as usize
+                        && self.buildings(q) & hex_vertices(hex) != 0
+                };
+                let allowed = match victim {
+                    Some(v) => stands(v as usize),
+                    None => !(0..self.players as usize).any(stands),
+                };
+                if !allowed {
+                    return Err(Illegal::BadVictim);
+                }
                 self.robber = hex;
                 if let Some(v) = victim {
-                    let q = v as usize;
-                    // Only an opponent standing on the hex may be robbed
-                    // (R-6.4).
-                    if q == p || q >= self.players as usize {
-                        return Err(Illegal::BadVictim);
-                    }
-                    if self.buildings(q) & hex_vertices(hex) == 0 {
-                        return Err(Illegal::BadVictim);
-                    }
-                    *out = Resolved::Steal(self.steal(p, q, src));
+                    *out = Resolved::Steal(self.steal(p, v as usize, src));
                 }
                 // A Militia played before the roll returns to the pre-roll
                 // phase; a rolled 7 has already produced, so play continues.
@@ -1608,6 +1614,82 @@ mod tests {
             .is_ok()
         );
         assert_eq!(s.robber, elsewhere);
+    }
+
+    #[test]
+    fn a_robbery_cannot_be_skipped_when_somebody_stands_there() {
+        let mut s = State::new(3, 10);
+        s.phase = Phase::MoveRobber {
+            from_militia: false,
+        };
+        let h = (0..HEX_COUNT as u8).find(|&h| h != s.robber).unwrap();
+        let v = iter_vertices(hex_vertices(h)).next().unwrap();
+        s.settlements[1] |= vertex_bit(v);
+        s.settlements_left[1] -= 1;
+        let skip = Action::MoveRobber {
+            hex: h,
+            victim: None,
+        };
+        assert_eq!(s.apply(skip), Err(Illegal::BadVictim), "R-6.4");
+    }
+
+    /// Every move there is, tried in every position of some random games. A
+    /// refused robbery used to leave the robber on the hex it was refused for.
+    #[test]
+    fn a_refused_action_leaves_the_position_alone() {
+        let mut every = vec![
+            Action::Roll,
+            Action::BuyDev,
+            Action::PlayMilitia,
+            Action::PlayRoadBuilding,
+            Action::EndTurn,
+        ];
+        every.extend((0..72).flat_map(|e| [Action::PlaceRoad(e), Action::BuildRoad(e)]));
+        every.extend((0..54).flat_map(|v| {
+            [
+                Action::PlaceSettlement(v),
+                Action::BuildSettlement(v),
+                Action::BuildCity(v),
+            ]
+        }));
+        for hex in 0..=HEX_COUNT as u8 {
+            for victim in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
+                every.push(Action::MoveRobber { hex, victim });
+            }
+        }
+        for a in RESOURCES {
+            every.push(Action::PlayMonopoly(a));
+            every.extend((0..5).map(|player| Action::Discard {
+                player,
+                resource: a,
+            }));
+            for b in RESOURCES {
+                every.push(Action::PlayInvention([a, b]));
+                every.push(Action::Trade { give: a, take: b });
+            }
+        }
+        let mut refused = 0;
+        for seed in 0..6u64 {
+            let mut s = State::new(3 + (seed % 2) as u8, seed);
+            let mut rng = Rng::new(seed);
+            let mut buf = Vec::new();
+            for _ in 0..600 {
+                for &a in &every {
+                    let mut t = s;
+                    if t.apply(a).is_err() {
+                        assert_eq!(t, s, "{a:?} was refused and changed something");
+                        refused += 1;
+                    }
+                }
+                s.legal_into(&mut buf);
+                if buf.is_empty() {
+                    break;
+                }
+                let pick = rng.below(Stream::Dice, buf.len() as u32) as usize;
+                s.apply(buf[pick]).unwrap();
+            }
+        }
+        assert!(refused > 100_000, "only {refused} refusals tried");
     }
 
     #[test]

@@ -1,0 +1,13 @@
+# Its own workspace, so the game's build never sees it.
+[workspace]
+
+[package]
+name = "lean-trace"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+carranta-core = { path = "../../crates/carranta-core" }
+carranta-bot = { path = "../../crates/carranta-bot" }
+carranta-ui = { path = "../../crates/carranta-ui" }
