@@ -132,7 +132,7 @@ A search is only as good as its judgement of where each line ends. We replaced t
 <figcaption>One real turn, treated as in training. The plans are in the network’s own order, best first, and “get” means trading wheat for it. Each small dot is one play-out and each large dot their average. The dashed line is the average of all six plans, and the last column is how far above or below it each one came. Here the fourth choice did best, and that’s the kind of mistake the training corrects.</figcaption>
 </figure>
 
-Those prediction networks were useful after all: they scored the positions where the play-outs stopped.
+Those prediction networks were useful after all: in the first round, they scored the positions where the play-outs stopped.
 
 Keeping bot 1798’s network at its small size gained nothing, so we built onto it. We added 64 new neurons, each reading everything the bot can sense, and trained old and new together. That took it from 176 connections to 6,264:
 
