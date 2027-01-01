@@ -218,23 +218,23 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         b.push_str(&activity_all(history));
         b.push_str("</div>");
 
+        // The two panes of charts show today's rules only: a second chart for
+        // rules nobody plays any more is not worth the scroll.
+        let charts = |draw: fn(&Section) -> String| {
+            sections
+                .iter()
+                .filter(|s| !s.earlier)
+                .map(draw)
+                .collect::<String>()
+        };
         for (pane, body) in [
             (
                 "Seats",
                 &sections.iter().map(seats_block).collect::<String>(),
             ),
             ("Standings", &standings_pane(&sections, &names)),
-            (
-                "Turns",
-                // Today's rules only: the shape of a game under rules nobody
-                // plays any more is not worth a second chart.
-                &sections
-                    .iter()
-                    .filter(|s| !s.earlier)
-                    .map(turns_block)
-                    .collect::<String>(),
-            ),
-            ("Dice", &sections.iter().map(dice_block).collect::<String>()),
+            ("Turns", &charts(turns_block)),
+            ("Dice", &charts(dice_block)),
         ] {
             let _ = write!(b, "<div class=\"pane pane{pane}\">{body}</div>");
         }
@@ -757,13 +757,12 @@ mod tests {
         assert_eq!(link(&[2], "earlier rules"), 0);
         let both = link(&[2, 3], "rules");
         assert!(both > 0);
-        // Everywhere the newer ones are, but for the chart over the turns.
-        assert_eq!(link(&[2, 3], "earlier rules"), both - 1);
+        // Everywhere the newer ones are, but for the two panes of charts.
+        assert_eq!(link(&[2, 3], "earlier rules"), both - 2);
         let html = page(&[under(1, 2), under(2, 3)], &NoAliases, &nobody_who());
-        let turns = &html[html.rfind("paneTurns").expect("a turns pane")
-            ..html.rfind("paneDice").expect("a dice pane")];
-        assert!(turns.contains("the-rules\">rules</a>"));
-        assert!(!turns.contains("earlier rules"));
+        let charts = &html[html.rfind("paneTurns").expect("a turns pane")..];
+        assert_eq!(charts.matches("the-rules\">rules</a>").count(), 2);
+        assert!(!charts.contains("earlier rules"));
     }
 
     #[test]
