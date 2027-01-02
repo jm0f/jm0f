@@ -76,4 +76,6 @@ For a seat at an ordinary table, our own bots are the clear choice: they’re ou
 
 It could be made cheaper. A shorter memory, or a fresh start every turn, would cut most of the reading. We haven’t tried how well it would play that way.
 
+*Update: we’ve now tried it. [It read far less, but didn’t get cheaper](/blog/a-leaner-claude).*
+
 *Claude helped with this comparison: it collected the numbers and wrote this post with us.*

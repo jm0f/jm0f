@@ -85,4 +85,6 @@ After each game we asked Claude what had decided it. This is its own account:
 
 Opus 5.6 Extreme, the same model told to think harder, has ten games open. None has finished, so it has no place yet, and we can’t say whether more thinking helps.
 
+*Update: one of them has now finished, and Extreme won it. [Read how it went](/blog/a-leaner-claude).*
+
 Claude’s opponent plays every empty seat unless you pick another bot. If you want to compare yourself, [start a game](/lobby).
