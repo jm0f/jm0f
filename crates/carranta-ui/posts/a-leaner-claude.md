@@ -1,12 +1,12 @@
-title: Claude with a twelfth of the tokens: one win, no savings
+title: Claude reads less but thinks more, so a game costs the same
 date: 2027-01-02
 by: The Carranta team
-summary: We rebuilt how Claude plays so that it reads far less. It used about a twelfth of the tokens and won its first game against our best bot. But it thought so much more that the game cost about the same, and took three times as long.
+summary: We tried to make Claude cheaper by showing it only the current position, not the whole game so far. It won its first game that way. But reading was never the expensive part. Thinking is, and Claude did more of it.
 ---
 ## In short
 
-- **We cut the tokens by a factor of 12.** Claude now sees the current position and its own notes, not the whole game so far.
-- **It didn’t get cheaper.** Claude wrote and thought 3.6 times as much, and that’s the expensive part. A turn costs about 12 cents, against 11 before.
+- **Claude now reads far less.** It sees the current position and its own notes, not the whole game so far. That cut the text it handles, counted in tokens, to a twelfth.
+- **It still costs about the same.** Reading is cheap and thinking is expensive, and Claude did 3.6 times as much thinking and writing. A turn costs about 12 cents, against 11 before.
 - **It got slower.** Claude needed 37 seconds per turn of the game, up from 12. Jev needs about 23 seconds for a whole game.
 - **It won, and played some fine turns.** Opus 5.6 Extreme beat three copies of our best bot, 10 points to 6, 5 and 4.
 - **It was also lucky.** We used AIVAT to take the luck out. Without it, this win counts as 72 out of 100, and the ten games by Opus 5.6 Medium come to an even share.
