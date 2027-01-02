@@ -2306,6 +2306,8 @@ pub struct Study {
     pub timed: bool,
     pub production: production::Report,
     pub dice: dice::GameDice,
+    /// What luck did to each seat's chances, once a game of four is over.
+    pub fortune: Option<crate::fortune::Fortune>,
     /// Where this game's dice sit against every other game recorded here, as a
     /// percentage from 0 to 100, or `None` until there are others to sit
     /// against. A percentile of one game is not a percentile.
@@ -2471,6 +2473,7 @@ pub fn study_as(saved: &Saved, history: &[Saved], who: &dyn Aliases) -> Option<S
         timed,
         production,
         dice: this,
+        fortune: crate::fortune::fortune_of(saved),
         dice_percentile,
         dice_rank,
         corpus_games: others,

@@ -1122,6 +1122,129 @@ fn deviation_card(study: &Study, who: &[String], place: &[Option<usize>], seats:
     b
 }
 
+/// A change in the chance of winning.
+fn swing(v: f64) -> String {
+    let v = 100.0 * v;
+    // Rounded first, so that a tiny loss does not read as a red nought.
+    let v = if v.abs() < 0.05 { 0.0 } else { v };
+    let class = if v > 0.0 {
+        "up"
+    } else if v < 0.0 {
+        "down"
+    } else {
+        ""
+    };
+    format!("<span class=\"{class}\">{v:+.1}%</span>")
+}
+
+/// What luck did to each seat's chances of winning, and when it did most.
+fn luck_card(study: &Study, who: &[String], place: &[Option<usize>], seats: usize) -> String {
+    use crate::fortune::{Chance, Moment};
+
+    let mut b = String::from("<section>");
+    b.push_str(&card_head(
+        "Luck",
+        "How much luck changed each player's chance of winning. After every \
+         roll, steal and development card, we compare the chance it left them \
+         with to the average over everything that could have come up. The \
+         chances are estimates by a program that sees every card and learned \
+         from games between bots, so read small differences loosely.",
+    ));
+    let Some(luck) = &study.fortune else {
+        b.push_str(
+            "<p class=\"note\">Luck is worked out for finished games with four players.</p>\
+             </section>",
+        );
+        return b;
+    };
+    b.push_str(T_OPEN);
+    b.push_str("<thead>");
+    b.push_str(&head_row(&[
+        ("", ""),
+        (
+            "all luck",
+            "Dice, steals and cards added up. What one player gains the others \
+             lose, so this comes to nothing across the table. It adds up every \
+             swing of the game, so over a long one it can grow very large.",
+        ),
+        (
+            "dice",
+            "From every roll in the game, whoever threw it. A roll can help by \
+             paying you, or by not paying somebody else.",
+        ),
+        (
+            "steals",
+            "From which card each robbery took. Being robbed at all is somebody's \
+             choice and not counted here.",
+        ),
+        (
+            "cards",
+            "From which development cards came off the deck, yours and everybody \
+             else's.",
+        ),
+    ]));
+    b.push_str("</thead><tbody>");
+    for s in 0..seats {
+        let split = luck.split(s);
+        let mut cells = vec![placed(s, &who[s], place[s])];
+        cells.push(swing(split.iter().sum()));
+        cells.extend(split.iter().map(|v| swing(*v)));
+        b.push_str(&row(&cells, false));
+    }
+    b.push_str("</tbody>");
+    b.push_str(T_CLOSE);
+
+    let told = |m: Option<&Moment>, s: usize| -> [String; 2] {
+        let Some(m) = m else {
+            return [NONE.to_string(), NONE.to_string()];
+        };
+        let by = esc(&who[m.by as usize]);
+        let what = match m.what {
+            Chance::Rolled(n) => {
+                let a = if matches!(n, 8 | 11) { "an" } else { "a" };
+                format!("{by} rolled {a} {n}")
+            }
+            Chance::Stole { card, from } => format!(
+                "{by} stole {} from {}",
+                RESOURCE_NAMES[card as usize],
+                esc(&who[from as usize])
+            ),
+            Chance::Drew(card) => {
+                let card = DEV_NAMES[card as usize];
+                let a = if card.starts_with('i') { "an" } else { "a" };
+                format!("{by} drew {a} {card} card")
+            }
+        };
+        [format!("Turn {}: {what}", m.turn), swing(m.worth[s])]
+    };
+    b.push_str(T_OPEN);
+    b.push_str("<thead>");
+    b.push_str(&head_row(&[
+        ("", ""),
+        (
+            "luckiest moment",
+            "The one roll, steal or card that helped them most.",
+        ),
+        ("gain", "What it added to their chance of winning."),
+        (
+            "unluckiest moment",
+            "The one roll, steal or card that hurt them most.",
+        ),
+        ("loss", "What it took off their chance of winning."),
+    ]));
+    b.push_str("</thead><tbody>");
+    for s in 0..seats {
+        let mut cells = vec![placed(s, &who[s], place[s])];
+        cells.extend(told(luck.best(s), s));
+        cells.extend(told(luck.worst(s), s));
+        b.push_str(&row(&cells, false));
+    }
+    b.push_str("</tbody>");
+    b.push_str(T_CLOSE);
+    b.push_str("</section>");
+    b
+}
+
 /// A cost, written as the negative it is, and blank when there was none.
 ///
 /// Nought robber cost happens on a board nobody blockaded, and a column of
@@ -3568,6 +3691,7 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
                 ("tabRatings", "Ratings"),
                 ("tabTurns", "Time"),
                 ("tabDice", "Dice"),
+                ("tabLuck", "Luck"),
             ],
         ),
         (
@@ -3877,6 +4001,8 @@ pub fn page(saved: &Saved, study: &Study, viewer: &crate::home::Who) -> String {
     b.push_str("</section>");
 
     panes.push(("Ratings", std::mem::take(&mut b)));
+
+    panes.push(("Luck", luck_card(study, &who, &place, seats)));
 
     // ---- the dice -----------------------------------------------------------
     // Under Summary rather than Income: one pair of dice served every seat, and
@@ -5634,6 +5760,7 @@ mod tests {
             "Time",
             "Ratings",
             "Dice",
+            "Luck",
             "Production",
             "Production by stage",
             "Expected vs actual",
@@ -5690,7 +5817,7 @@ mod tests {
         );
         // Every pane is filled: a name that matches no report leaves a hole.
         let panes: Vec<&str> = html.split("<div class=\"pane pane").skip(1).collect();
-        assert_eq!(panes.len(), 27);
+        assert_eq!(panes.len(), 28);
         for p in panes {
             let (name, body) = p.split_once("\">").unwrap();
             assert!(body.starts_with("<section>"), "{name} is empty");

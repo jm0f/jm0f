@@ -106,7 +106,47 @@ At the end we add up each player’s luck and subtract it from their result. Her
 
 So this win counts for about half a game, because luck did much of the work. In the same way, a player who loses after bad luck gets some credit.
 
-The nice part is that **this can’t favour anybody, even if the judge is bad.** Good and bad luck always average out to zero, whatever the judge thinks. A bad judge just doesn’t help much, and can even make the result less certain.
+## A little theory
+
+Statisticians call this idea a **control variate**. You want to measure something noisy, like how good a player is. You can also measure part of the noise, and you know what it comes to on average. So you subtract it: the average stays the same, but the noise shrinks.
+
+Here the noise is luck, and its average is zero:
+
+```
+fair result = result − all luck
+
+luck = chance after it happened
+     − average over all outcomes
+```
+
+### Why a bad judge can’t cheat
+
+Say a move comes down to a coin flip. Here are two judges, one sensible and one hopeless:
+
+| Judge | Heads | Tails | Average | Luck |
+| --- | ---: | ---: | ---: | ---: |
+| Sensible | 60% | 40% | 50% | +10 or −10 |
+| Hopeless | 90% | 80% | 85% | +5 or −5 |
+
+The hopeless judge is far too optimistic, but that cancels out, because the same judge makes both estimates. Its luck still averages zero. This works for any judge, as long as we know the odds of each outcome. For dice and shuffled cards we do.
+
+So **a bad judge can’t favour anybody.** It just removes less noise, or even adds some. A good judge removes more.
+
+### What less noise is worth
+
+The number of games you need grows with the **square** of the noise. Halve the noise and you need a quarter of the games. In the poker match, AIVAT cut it by 85%, and 1 ÷ 0.15² is about 44. That’s where the 44 times comes from.
+
+### What the full method adds
+
+AIVAT grew out of two older poker methods, [as its authors explain](https://arxiv.org/abs/1612.06915). It combines three things:
+
+1. **Luck from chance,** as described above. On its own, this is an earlier method from 2009 called MIVAT.
+2. **Luck in a player’s own moves.** If you know a bot bets 70% of the time in some spot, whether it bet this time is luck too, and you can treat it like a dice roll.
+3. **Hands the player could have held.** If a bot would have played several hands the same way, you can average over all of them instead of counting only the one it was dealt.
+
+With a perfect judge, and if you know how every player picks their moves, the luck can disappear completely in some games. Every game would then give the same answer.
+
+We use only the first part, so strictly speaking ours is MIVAT. The second has nothing to work on, because our bots don’t pick moves by known odds. We haven’t tried the third.
 
 ## Three judges
 
@@ -159,6 +199,6 @@ These were small matches: 600 games on 100 boards for the first, and 240 games o
 
 For testing bots, we’ll go on playing lots of games.
 
-For people it could be different. You play each game only once, and after a narrow defeat you might like to know whether the dice were against you. The same sums could tell you, once the game is over and every card can be shown. We haven’t built that, and we’d have to try it on real lobby games first.
+For people it’s different. You play each game only once, and after a narrow defeat you might like to know whether the dice were against you. The same sums can tell you, once the game is over and every card can be shown. That’s now part of every four-player game’s report: [see how lucky you were](/blog/how-lucky-were-you).
 
-Until then, [start a game](/lobby) and blame the dice as usual.
+So [start a game](/lobby) and find out whether you can blame the dice.

@@ -23,6 +23,8 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY art ./art
 COPY audio ./audio
+# What the luck in a game report is judged by is compiled in from here.
+COPY bots ./bots
 
 # The build stamps the commit into the binary, and a container build has no git
 # history to read it from. Passed in instead, so the header on every page says
