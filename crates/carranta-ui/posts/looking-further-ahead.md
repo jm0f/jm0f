@@ -18,6 +18,10 @@ The opening is also the only part of the game without luck. There are no dice ye
 
 Our default bot, [bot 1798](/blog/how-we-trained-the-bots), already does some of this. We wanted to know whether doing it more thoroughly would make it stronger, without any new training.
 
+Carranta belongs to the same family of trading and settlement games as CATAN, so this may interest anyone working on a CATAN bot, or on AI that plans its turns in games like it. We haven’t tested ours against bots made for that game.
+
+*CATAN is a trademark of CATAN GmbH, which has no connection with Carranta and hasn’t endorsed it.*
+
 ## Four ways to open
 
 All four versions use the same trained network to judge positions. Only the way they plan the opening differs.

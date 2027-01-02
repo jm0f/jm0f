@@ -18,6 +18,10 @@ Jev is a general decision model that was never trained on Carranta. For every mo
 
 The opening is the one part of the game without dice or hidden cards. Each player places two settlements and two roads, and the choices are hard to undo. We wanted to know how good Jev is at that part alone.
 
+Carranta belongs to the same family of trading and settlement games as CATAN, so this may interest anyone working on a CATAN bot, or on AI that plans its turns in games like it. We haven’t tested ours against bots made for that game.
+
+*CATAN is a trademark of CATAN GmbH, which has no connection with Carranta and hasn’t endorsed it.*
+
 ## Measuring only the opening
 
 Full games are noisy, because dice and cards can hide a small difference. So we let Jev choose an opening for one chair and bot 1798 choose the other three. Then bot 1798 played all four chairs to the end, 20 times per opening.

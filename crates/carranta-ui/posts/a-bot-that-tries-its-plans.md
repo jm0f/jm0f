@@ -23,6 +23,10 @@ So we tried something else. If play-outs are good enough to teach the bot, why n
 
 The idea is an old one. Backgammon programs have done it for decades, and [Tesauro and Galperin](https://arxiv.org/abs/2501.05407) found that it could cut their players’ errors to a fifth or less.
 
+Carranta belongs to the same family of trading and settlement games as CATAN, so this may interest anyone working on a CATAN bot, or on AI that plans its turns in games like it. We haven’t tested ours against bots made for that game.
+
+*CATAN is a trademark of CATAN GmbH, which has no connection with Carranta and hasn’t endorsed it.*
+
 ## What it does on its turn
 
 1. **List the plans.** The planner finds up to six good ways to play the turn, as before, and drops any that look hopeless.

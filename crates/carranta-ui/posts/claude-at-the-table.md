@@ -15,6 +15,10 @@ summary: Opus 5.6 Medium, one of Anthropic’s Claude models, played ten games o
 
 Our bots were made for this game. Claude wasn’t: it’s a general model that writes text and code. We wanted to see how far it gets by reading the board and thinking, with no training from us.
 
+Carranta belongs to the same family of trading and settlement games as CATAN, so this may interest anyone working on a CATAN bot, or on AI that plans its turns in games like it. We haven’t tested ours against bots made for that game.
+
+*CATAN is a trademark of CATAN GmbH, which has no connection with Carranta and hasn’t endorsed it.*
+
 ## How we tested
 
 **The table.** Every game had Claude in one chair and [Planner v4 with play-outs](/blog/a-bot-that-tries-its-plans) in the other three. The games ran on this site, under the normal rules, with no clock.

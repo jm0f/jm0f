@@ -19,6 +19,10 @@ On your turn in Carranta you can do several things in a row: trade four wheat fo
 
 Our bots saw little of that. The [house bot](/blog/how-we-trained-the-bots) scores each move by what it’s worth the moment it’s made, and our trained bots look only one move further. They often found good turns anyway, but a plan whose first step looks poor was easy to miss.
 
+Carranta belongs to the same family of trading and settlement games as CATAN, so this may interest anyone working on a CATAN bot, or on AI that plans its turns in games like it. We haven’t tested ours against bots made for that game.
+
+*CATAN is a trademark of CATAN GmbH, which has no connection with Carranta and hasn’t endorsed it.*
+
 ## What the planner does
 
 The planner tries its most promising moves, then the most promising moves after those, up to three in a row. It judges the position at the end of each line, and then plays the first move of the best one. After every move it thinks again.

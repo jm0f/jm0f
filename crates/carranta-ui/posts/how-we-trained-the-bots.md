@@ -22,6 +22,10 @@ We wanted something stronger without renting a cluster. On 13 August 2026 we ran
 - **Games are cheap.** On the machine we tested, one processor core played more than 500 house-bot games per second.
 - **Certainty is expensive.** Spotting a large change in a bot’s play took 37 paired trials. Spotting a small one took 26,859. Halving the difference you want to see takes four times as many games.
 
+Carranta belongs to the same family of trading and settlement games as CATAN, so this may interest anyone working on a CATAN bot, or on AI that plans its turns in games like it. We haven’t tested ours against bots made for that game.
+
+*CATAN is a trademark of CATAN GmbH, which has no connection with Carranta and hasn’t endorsed it.*
+
 ## Why evolution
 
 The usual route is reinforcement learning, which learns from every decision in a game. Evolution learns only from the result, so it wastes most of what a game could teach. We chose it anyway: it needs no graphics card, it runs on every core at once, and the networks stay small enough to run in our game server for almost nothing.

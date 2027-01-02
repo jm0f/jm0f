@@ -13,6 +13,10 @@ summary: We let TypeSafe’s Jev and OpenAI’s GPT-6 Luna play Carranta. Both h
 
 A new kind of model doesn’t write text. It reads a situation and a list of options, and returns a probability for each one. That suits a board game, where every move is a choice from a list. We asked two questions: can such a model play well without us training it for our game, and which of the two we tested is the better opponent for the money?
 
+Carranta belongs to the same family of trading and settlement games as CATAN, so this may interest anyone working on a CATAN bot, or on AI that plans its turns in games like it. We haven’t tested ours against bots made for that game.
+
+*CATAN is a trademark of CATAN GmbH, which has no connection with Carranta and hasn’t endorsed it.*
+
 ## The models
 
 |  | Jev | Luna |

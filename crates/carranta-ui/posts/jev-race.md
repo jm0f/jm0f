@@ -19,6 +19,10 @@ A good yardstick comes from outside that family. Jev is a general decision model
 
 A weak yardstick is easy to beat and proves little. So before we measure our networks against Jev, we want Jev to play as well as we can get it to.
 
+Carranta belongs to the same family of trading and settlement games as CATAN, so this may interest anyone working on a CATAN bot, or on AI that plans its turns in games like it. We haven’t tested ours against bots made for that game.
+
+*CATAN is a trademark of CATAN GmbH, which has no connection with Carranta and hasn’t endorsed it.*
+
 ## What decides a good opening?
 
 We test the opening by itself. Jev chooses two settlements and two roads for one chair, and bot 1798 chooses for the other three. Bot 1798 then plays all four chairs to the end, 20 times per opening. If Jev’s openings are as good as the bot’s, they win 25%.
