@@ -350,7 +350,7 @@ Beating yourself isn’t enough, so it also had to do better against other bots.
 | Three of our previous default | 57.5% | 62.0% |
 | Three 1905s | 59.0% | 64.6% |
 
-Both gains are clear. It also beat the specialist, bot 642, a little more often: 94% instead of 91% on the same 200 boards. So this is the version that plays the empty seats. In the lobby it’s called “Planner v4 · race opening”. The one that plans its own opening is there as “Planner v4”.
+Both gains are clear. It also beat the specialist, bot 642, a little more often: 94% instead of 91% on the same 200 boards. So this version took over the empty seats. In the lobby it’s called “Planner v4 · race opening”. The one that plans its own opening is there as “Planner v4”.
 
 It’s a humbling result. The planner’s own way plays its 12 most promising spots out to the end of the opening. Asking how soon each place could win still does better.
 

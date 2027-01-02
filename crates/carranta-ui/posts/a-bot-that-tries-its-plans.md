@@ -1,17 +1,17 @@
 title: A bot that tries its plans before choosing
 date: 2027-01-01
 by: The Carranta team
-summary: Our planner used to pick the plan that looked best. Now it first plays its best plans forward, several times each, to see how they turn out. That made it stronger without any new training, and it’s our new default bot.
+summary: Our planner used to pick the plan that looked best. Now it first plays its best plans forward, several times each, to see how they turn out. That made it stronger without any new training, and it became our default bot.
 ---
 ## In short
 
-- **Our default bot now tries its plans out.** On its own turn it takes up to six plans, plays each one forward several times, and uses the results to choose.
+- **Our planner now tries its plans out.** On its own turn it takes up to six plans, plays each one forward several times, and uses the results to choose.
 - **That made it stronger.** It won 53.4% of 1,200 games against the previous default, where 50% is even. Alone against three older bots, it won 4 to 5 more games in every 100.
 - **It needed no new training.** The network is the same one as before. Only the way it’s used has changed.
 - **It doesn’t peek.** It can’t see your cards, so it guesses them afresh for every try.
 - **It takes at most about a second,** and usually much less. Bots already pause between moves, so you’ll rarely notice.
 
-You’ll find it in the lobby as **Planner v4 · play-outs**. It plays every empty seat unless you pick another bot.
+You’ll find it in the lobby as **Planner v4 · play-outs**. Since then, a version that also [remembers the cards it has seen](/blog/a-bot-that-remembers-your-cards) has taken over the empty seats.
 
 ## Training had stopped helping
 
@@ -109,4 +109,4 @@ Even is 25% when a bot plays alone against three, and 50% when two play against 
 - **It has never practised trading.** While building this we noticed that all of the planner’s training games had trading between players switched off. It does trade with you, but it learned to judge plans in a world without it. That may be our best chance of a stronger bot, and it’s what we’d like to try next.
 - **It stops when time is short.** After 0.7 seconds it starts no more play-outs and goes with the ones it has. On a busy server it may think a little less deeply than it did in our tests.
 
-Want to see if you can beat it? [Start a game](/lobby), and it’ll be waiting in the empty seats.
+Want to see if you can beat it? [Start a game](/lobby) and pick **Planner v4 · play-outs**.

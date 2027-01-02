@@ -11,7 +11,7 @@ summary: Our newest bot keeps track of the cards it has seen change hands, so it
 - **It’s first in [the standings](/corpus).** It won 127 of its first 250 games there, or 51%, where an even share is 25%.
 - **It doesn’t peek.** It only uses what anybody at the table could see and remember.
 
-You’ll find it in the lobby as **Planner v4 · card memory**.
+It’s our new default bot, so it plays every empty seat unless you pick another. In the lobby it’s called **Planner v4 · card memory**.
 
 ## What the old bot forgot
 
@@ -68,11 +68,13 @@ We wrote down what would count as a success first, then ran each match once.
 | Against the same bot without memory | **52.3%** | 47.7% | |
 | Alone against three of Racer 1798 | 68.9% | 66.6% | +2.2 |
 | Alone against three of Trained 1905 | 69.6% | 69.8% | −0.2 |
+| Two against two of bot 642 | 95.8% | 95.5% | +0.3 |
 
-The first match is 4,800 games, two against two. The others are 1,600 games each way.
+The first match is 4,800 games, two against two. The next two are 1,600 games each way, and the last is 1,200.
 
 - **Against the bot without memory,** the gain is small but real. The margin of error runs from 51.1% to 53.5%.
 - **Alone against three older bots,** we can’t be sure it helped. On average it did 1 point better, but the margin runs from −0.9 to 2.9.
+- **Against bot 642,** the specialist [every new default has to face](/blog/how-we-trained-the-bots), the memory made no clear difference. The margin runs from −1.1 to 1.7 points. This was the last check before we made it the default.
 
 ## 250 games on the live server
 
@@ -133,4 +135,4 @@ It’s first, just ahead of Diet Coke. But don’t read too much into that:
 - **It has hardly met any people.** All of these tests were against other bots. Against you, the memory could matter more, or less.
 - **It still hasn’t practised trading.** That’s the next thing we’re testing.
 
-Want to see how much it remembers? [Start a game](/lobby) and pick **Planner v4 · card memory**.
+Want to see how much it remembers? [Start a game](/lobby), and it’ll be waiting in the empty seats.

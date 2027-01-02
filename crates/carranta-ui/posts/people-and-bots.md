@@ -92,4 +92,4 @@ From now on this corrects itself, because the bots’ ratings are well known. Be
 - **We can’t yet say whether a person is better than the planners.** The standings say Diet Coke is. The seven games they finished together point the other way.
 - **Locomotive against a planner is the game we’d most like to see.**
 
-Planner v4 with play-outs plays every empty seat unless you pick another bot. If you think you can beat it, [start a game](/lobby).
+Since then, a planner that also [remembers the cards it has seen](/blog/a-bot-that-remembers-your-cards) has taken over the empty seats. If you think you can beat it, [start a game](/lobby).
