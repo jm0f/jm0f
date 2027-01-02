@@ -68,19 +68,21 @@ const POSTS: &[(&str, &str)] = &[
     ("jev-and-luna", include_str!("../posts/jev-and-luna.md")),
 ];
 
-struct Post {
-    slug: &'static str,
-    title: &'static str,
+pub(crate) struct Post {
+    pub(crate) slug: &'static str,
+    pub(crate) title: &'static str,
     /// `YYYY-MM-DD`, so that sorting the text sorts the days.
-    date: &'static str,
-    by: &'static str,
-    summary: &'static str,
+    pub(crate) date: &'static str,
+    pub(crate) by: &'static str,
+    pub(crate) summary: &'static str,
+    /// The post as it was written, without the lines at its head.
+    body: &'static str,
     html: String,
 }
 
 /// Every post, newest first. Rendered once, since a post cannot change while
 /// the process holding it runs.
-fn posts() -> &'static [Post] {
+pub(crate) fn posts() -> &'static [Post] {
     static ALL: OnceLock<Vec<Post>> = OnceLock::new();
     ALL.get_or_init(|| {
         let mut all: Vec<Post> = POSTS.iter().map(|(slug, text)| read(slug, text)).collect();
@@ -105,6 +107,7 @@ fn read(slug: &'static str, text: &'static str) -> Post {
         date: field("date"),
         by: field("by"),
         summary: field("summary"),
+        body,
         // In the box every other table here sits in.
         html: out
             .replace("<table>", "<div class=\"tw\"><table>")
@@ -117,6 +120,7 @@ pub fn index(who: &Who) -> String {
     let mut b = open(
         "Blog · Carranta",
         "Notes on building and testing Carranta.",
+        "",
         who,
     );
     b.push_str(
@@ -141,10 +145,21 @@ pub fn index(who: &Who) -> String {
 /// `/blog/<slug>`, or nothing when there is no such post.
 pub fn post(slug: &str, who: &Who) -> Option<String> {
     let p = posts().iter().find(|p| p.slug == slug)?;
-    let mut b = open(&format!("{} · Carranta", p.title), p.summary, who);
+    let more = format!(
+        "<meta property=\"og:type\" content=\"article\">\
+         <meta property=\"article:published_time\" content=\"{}\">\
+         <meta name=\"author\" content=\"{}\">\
+         <link rel=\"alternate\" type=\"text/markdown\" href=\"/blog/{}.md\">",
+        p.date,
+        esc(p.by),
+        p.slug
+    );
+    let mut b = open(&format!("{} · Carranta", p.title), p.summary, &more, who);
     let _ = write!(
         b,
-        "<article><h1>{}</h1><p class=\"lede\">{}</p>{}{}\
+        "<article itemscope itemtype=\"https://schema.org/BlogPosting\">\
+         <h1 itemprop=\"headline\">{}</h1>\
+         <p class=\"lede\" itemprop=\"description\">{}</p>{}{}\
          <p class=\"back\"><a class=\"go small quiet\" href=\"/blog\">All posts</a></p>\
          </article></div></main></body></html>",
         esc(p.title),
@@ -155,7 +170,81 @@ pub fn post(slug: &str, who: &Who) -> Option<String> {
     Some(b)
 }
 
-fn open(title: &str, about: &str, who: &Who) -> String {
+/// `/blog/<slug>.md`: the post as Markdown, for a program to read.
+///
+/// Drawings are replaced by the words that already describe them, and links
+/// get the origin, since this text is read away from the site.
+pub fn markdown(slug: &str, origin: &str) -> Option<String> {
+    let p = posts().iter().find(|p| p.slug == slug)?;
+    Some(format!(
+        "# {}\n\n{}\n\n{} · {}  \n{origin}/blog/{slug}\n\n{}\n",
+        p.title,
+        p.summary,
+        day(p.date),
+        p.by,
+        in_words(p.body)
+            .replace("](/", &format!("]({origin}/"))
+            .trim()
+    ))
+}
+
+/// A post's text with each `<figure>` as its description, rows and caption.
+fn in_words(body: &str) -> String {
+    let mut out = String::new();
+    let mut rest = body;
+    while let Some((before, after)) = rest.split_once("<figure") {
+        out.push_str(before);
+        let (figure, after) = after.split_once("</figure>").unwrap_or((after, ""));
+        out.push_str(&figure_in_words(figure));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn figure_in_words(figure: &str) -> String {
+    let mut parts = Vec::new();
+    // What a drawing says to somebody who cannot see it.
+    for label in figure.split("aria-label=\"").skip(1) {
+        let label = label.split('"').next().unwrap_or("");
+        parts.push(format!("Figure: {label}"));
+    }
+    // A bar chart is a row of text and a number for each bar.
+    let rows: Vec<String> = figure
+        .lines()
+        .filter(|l| l.starts_with("<div class=\"span\""))
+        .map(|l| {
+            let l = l.replace("<small>", " (").replace("</small>", ")");
+            format!("- {}", untagged(&l.replace("<b>", ": ")))
+        })
+        .collect();
+    if !rows.is_empty() {
+        parts.push(rows.join("\n"));
+    }
+    if let Some((_, caption)) = figure.split_once("<figcaption>") {
+        let caption = caption.split("</figcaption>").next().unwrap_or("");
+        parts.push(format!("Caption: {}", untagged(caption)));
+    }
+    parts.join("\n\n")
+}
+
+/// The text between the tags.
+fn untagged(html: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for c in html.chars() {
+        match c {
+            '<' => inside = true,
+            '>' if inside => inside = false,
+            _ if !inside => out.push(c),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
+}
+
+/// `more` is anything else for the head, already safe to print.
+fn open(title: &str, about: &str, more: &str, who: &Who) -> String {
     let (title, about) = (esc(title), esc(about));
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
@@ -163,7 +252,9 @@ fn open(title: &str, about: &str, who: &Who) -> String {
          <title>{title}</title>\
          <meta name=\"description\" content=\"{about}\">\
          <meta property=\"og:title\" content=\"{title}\">\
-         <meta property=\"og:description\" content=\"{about}\">{ICON}\
+         <meta property=\"og:description\" content=\"{about}\">{more}\
+         <link rel=\"alternate\" type=\"application/atom+xml\" title=\"Carranta blog\" \
+         href=\"/feed.xml\">{ICON}\
          <style>{CSS}{EXTRA}</style></head><body>{}<main class=\"blog\"><div class=\"deck\">",
         crate::report::masthead_as("blog", &[], "blog", who)
     )
@@ -171,7 +262,9 @@ fn open(title: &str, about: &str, who: &Who) -> String {
 
 fn signed(p: &Post) -> String {
     format!(
-        "<p class=\"by\"><time datetime=\"{}\">{}</time> · {}</p>",
+        "<p class=\"by\"><time itemprop=\"datePublished\" datetime=\"{}\">{}</time> · \
+         <span itemprop=\"author\" itemscope itemtype=\"https://schema.org/Organization\">\
+         <span itemprop=\"name\">{}</span></span></p>",
         p.date,
         day(p.date),
         esc(p.by)
@@ -202,7 +295,7 @@ fn day(date: &str) -> String {
     }
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -342,5 +435,31 @@ mod tests {
         for part in ["<h2>Head</h2>", "<table>", "<figure>x</figure>"] {
             assert!(p.html.contains(part), "{part}");
         }
+    }
+
+    #[test]
+    fn every_post_reads_as_markdown_without_its_drawings() {
+        for p in posts() {
+            let md = markdown(p.slug, "https://x.example").expect("a listed post");
+            assert!(md.starts_with(&format!("# {}\n", p.title)));
+            assert!(md.contains(&format!("https://x.example/blog/{}\n", p.slug)));
+            assert!(!md.contains("](/"), "{} has a link to nowhere", p.slug);
+            let figures = p.body.matches("<figcaption>").count();
+            assert_eq!(md.matches("\nCaption: ").count(), figures, "{}", p.slug);
+            for tag in ["<figure", "<svg", "<div", "<span", "<path", "</"] {
+                assert!(!md.contains(tag), "{} still has {tag}", p.slug);
+            }
+        }
+        assert!(markdown("nothing-here", "").is_none());
+    }
+
+    #[test]
+    fn a_bar_chart_becomes_a_list() {
+        let md = in_words(
+            "A\n\n<figure>\n<div class=\"span\"><span>Bot 1<small>9 games</small></span>\
+             <span class=\"on\"><i></i></span><b>50%</b></div>\n\
+             <figcaption>Wins.</figcaption>\n</figure>\n\nB",
+        );
+        assert_eq!(md, "A\n\n- Bot 1 (9 games): 50%\n\nCaption: Wins.\n\nB");
     }
 }

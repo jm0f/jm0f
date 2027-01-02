@@ -179,7 +179,9 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         b,
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <title>Stats · Carranta</title>{ICON}\
+         <title>Stats · Carranta</title>\
+         <meta name=\"description\" content=\"Standings and figures from every \
+         finished game of Carranta.\">{ICON}\
          <style>{CSS}{extra}</style></head><body>\
          {head}<main>",
         head = crate::report::masthead_as("stats", &[], "corpus", viewer),

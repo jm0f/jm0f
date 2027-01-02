@@ -1300,6 +1300,13 @@ impl Server {
         self
     }
 
+    /// The header naming a page's one true address, for whoever lists pages.
+    fn canonical(&self, path: &str) -> String {
+        self.origin.as_deref().map_or_else(String::new, |origin| {
+            format!("Link: <{origin}{path}>; rel=\"canonical\"\r\n")
+        })
+    }
+
     /// Where a page asked for under a former address is now, as a redirect.
     ///
     /// A cookie belongs to one host, so a plain redirect would make a stranger
@@ -1308,7 +1315,7 @@ impl Server {
     /// The code and not the token: an address ends up in logs and histories.
     fn forward(
         &self,
-        stream: &mut TcpStream,
+        stream: &mut Reply,
         origin: &str,
         target: &str,
         token: &str,
@@ -1333,12 +1340,7 @@ impl Server {
 
     /// The other end of [`Server::forward`]: the browser becomes here who it
     /// was there, and goes on to the page it asked for.
-    fn arrive_moved(
-        &self,
-        stream: &mut TcpStream,
-        query: &str,
-        carried: &str,
-    ) -> std::io::Result<()> {
+    fn arrive_moved(&self, stream: &mut Reply, query: &str, carried: &str) -> std::io::Result<()> {
         let held = param(query, "code").and_then(|c| self.moving.finish(&c));
         let Some((token, target)) = held.as_deref().and_then(|h| h.split_once(' ')) else {
             return redirect_with(stream, "/", "");
@@ -2559,14 +2561,22 @@ impl Server {
         }
     }
 
-    fn handle(&self, mut stream: TcpStream) -> std::io::Result<()> {
+    fn handle(&self, stream: TcpStream) -> std::io::Result<()> {
         let mut reader = BufReader::new(stream.try_clone()?);
         let mut request = String::new();
         if reader.read_line(&mut request)? == 0 {
             return Ok(());
         }
         let mut parts = request.split_whitespace();
-        let method = parts.next().unwrap_or("").to_string();
+        let asked = parts.next().unwrap_or("");
+        // `HEAD` is the same question with only the top of the answer wanted:
+        // how link checkers and some crawlers see whether a page is there.
+        let head = asked == "HEAD";
+        let method = if head { "GET" } else { asked }.to_string();
+        let mut stream = Reply {
+            to: stream,
+            bodiless: head,
+        };
         let path = parts.next().unwrap_or("/").to_string();
 
         // Headers, for the body length only.
@@ -2644,6 +2654,16 @@ impl Server {
         // without this it was about thirty visitors and thirty rewrites of a
         // file that had just grown by thirty.
         let carried = cookie(&cookies, PLAYER_COOKIE).unwrap_or_default();
+        // Asking whether a page is there must not change anything, and these
+        // deal a table, start a sign-in, spend a code or hold the line open.
+        if head
+            && (matches!(
+                path,
+                "/lobby" | "/join" | "/signin" | "/signin/done" | "/moved"
+            ) || path.starts_with("/api/"))
+        {
+            return respond_with(&mut stream, 405, "text/plain", b"", "Allow: GET\r\n");
+        }
         let anonymous = path.starts_with("/art/")
             || path.starts_with("/font/")
             || path.starts_with("/sound/")
@@ -2664,7 +2684,8 @@ impl Server {
             && let Some(origin) = self.origin.as_deref()
         {
             if !host.is_empty() && !is_at(origin, &host) && target.starts_with('/') {
-                return self.forward(&mut stream, origin, target, &carried);
+                let guest = if head { "" } else { carried.as_str() };
+                return self.forward(&mut stream, origin, target, guest);
             }
             if game.is_none() && path == "/moved" {
                 return self.arrive_moved(&mut stream, query, &carried);
@@ -2674,7 +2695,12 @@ impl Server {
         // here that search engines are meant to read. Somebody already known is
         // still recognised, because the header says who they are.
         let blog = game.is_none() && (path == "/blog" || path.starts_with("/blog/"));
-        let arrival = if blog {
+        // And the statistics and the files written for crawlers, which are
+        // read by the same visitors, and never handed the key out anyway.
+        let site = self.origin.as_deref().unwrap_or("");
+        let for_crawlers = crate::crawl::file(path, site).filter(|_| game.is_none());
+        let read_only = head || blog || for_crawlers.is_some() || path == "/corpus";
+        let arrival = if read_only {
             crate::people::Arrival {
                 principal: self.people.known(&carried).unwrap_or_default(),
                 token: carried,
@@ -2695,15 +2721,18 @@ impl Server {
         let issue = arrival.fresh_token;
         let token = arrival.token;
 
+        if let ("GET", Some((kind, text))) = (method.as_str(), &for_crawlers) {
+            return respond(&mut stream, 200, kind, text.as_bytes());
+        }
+
         match (method.as_str(), path) {
             // The root is not a game, it is where you go to get one.
             ("GET", "/") if game.is_none() => {
                 let page = self.home(&player);
-                let set = if issue {
-                    cookie_header(&token)
-                } else {
-                    String::new()
-                };
+                let mut set = self.canonical("/");
+                if issue {
+                    set.push_str(&cookie_header(&token));
+                }
                 respond_with(
                     &mut stream,
                     200,
@@ -3006,11 +3035,12 @@ impl Server {
                 let mut history = self.store.all();
                 // Oldest first, so a person's newest chair names their row.
                 history.reverse();
-                return respond(
+                return respond_with(
                     &mut stream,
                     200,
                     "text/html; charset=utf-8",
                     crate::corpus::page(&history, &self.people, &viewer).as_bytes(),
+                    &self.canonical("/corpus"),
                 );
             }
             ("GET", p) if blog => {
@@ -3020,17 +3050,35 @@ impl Server {
                     name: self.people.name(&player),
                 };
                 let slug = p.trim_start_matches("/blog").trim_matches('/');
+                // Both forms name the page as the one to list in a search.
+                if let Some(slug) = slug.strip_suffix(".md")
+                    && let Some(text) = crate::blog::markdown(slug, site)
+                {
+                    return respond_with(
+                        &mut stream,
+                        200,
+                        "text/markdown; charset=utf-8",
+                        text.as_bytes(),
+                        &self.canonical(&format!("/blog/{slug}")),
+                    );
+                }
+                let at = if slug.is_empty() {
+                    "/blog".to_string()
+                } else {
+                    format!("/blog/{slug}")
+                };
                 let page = if slug.is_empty() {
                     Some(crate::blog::index(&viewer))
                 } else {
                     crate::blog::post(slug, &viewer)
                 };
                 match page {
-                    Some(page) => respond(
+                    Some(page) => respond_with(
                         &mut stream,
                         200,
                         "text/html; charset=utf-8",
                         page.as_bytes(),
+                        &self.canonical(&at),
                     ),
                     None => respond(&mut stream, 404, "text/plain", b"no such post"),
                 }
@@ -3560,18 +3608,24 @@ fn split_game(path: &str) -> (Option<String>, &str) {
     )
 }
 
+/// Where an answer goes, and whether only the top of it was asked for.
+struct Reply {
+    to: TcpStream,
+    bodiless: bool,
+}
+
 /// Somewhere else to go, with one extra header line if there is one.
 ///
 /// Always a 303: the answer to "open this link" is a page to look at, at the
 /// address that page belongs to, rather than the request repeated. It is what
 /// puts an invite's receiver on their table's own address, so reloading is a
 /// reload and not a second deal.
-fn redirect_with(stream: &mut TcpStream, to: &str, extra: &str) -> std::io::Result<()> {
+fn redirect_with(stream: &mut Reply, to: &str, extra: &str) -> std::io::Result<()> {
     redirect_as(stream, "303 See Other", to, extra)
 }
 
 /// A redirect with a status of the caller's choosing.
-fn redirect_as(stream: &mut TcpStream, status: &str, to: &str, extra: &str) -> std::io::Result<()> {
+fn redirect_as(stream: &mut Reply, status: &str, to: &str, extra: &str) -> std::io::Result<()> {
     let head = format!(
         "HTTP/1.1 {status}\r\n\
          Location: {to}\r\n\
@@ -3580,8 +3634,8 @@ fn redirect_as(stream: &mut TcpStream, status: &str, to: &str, extra: &str) -> s
          {extra}\
          Connection: close\r\n\r\n"
     );
-    stream.write_all(head.as_bytes())?;
-    stream.flush()
+    stream.to.write_all(head.as_bytes())?;
+    stream.to.flush()
 }
 
 /// An origin as it is written in the settings, tidied, or nothing if it is not
@@ -3832,7 +3886,7 @@ pub(crate) fn decode(raw: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn respond(stream: &mut TcpStream, status: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
+fn respond(stream: &mut Reply, status: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
     respond_with(stream, status, kind, body, "")
 }
 
@@ -3851,7 +3905,7 @@ fn respond(stream: &mut TcpStream, status: u16, kind: &str, body: &[u8]) -> std:
 ///
 /// Everything else stays `no-store`. A board is different every few seconds and
 /// a cached one is a lie.
-fn respond_kept(stream: &mut TcpStream, kind: &str, body: &[u8]) -> std::io::Result<()> {
+fn respond_kept(stream: &mut Reply, kind: &str, body: &[u8]) -> std::io::Result<()> {
     respond_with_cache(
         stream,
         200,
@@ -3863,7 +3917,7 @@ fn respond_kept(stream: &mut TcpStream, kind: &str, body: &[u8]) -> std::io::Res
 }
 
 fn respond_with(
-    stream: &mut TcpStream,
+    stream: &mut Reply,
     status: u16,
     kind: &str,
     body: &[u8],
@@ -3873,7 +3927,7 @@ fn respond_with(
 }
 
 fn respond_with_cache(
-    stream: &mut TcpStream,
+    stream: &mut Reply,
     status: u16,
     kind: &str,
     body: &[u8],
@@ -3884,6 +3938,7 @@ fn respond_with_cache(
         200 => "OK",
         404 => "Not Found",
         403 => "Forbidden",
+        405 => "Method Not Allowed",
         409 => "Conflict",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
@@ -3898,9 +3953,11 @@ fn respond_with_cache(
          Connection: close\r\n\r\n",
         body.len()
     );
-    stream.write_all(head.as_bytes())?;
-    stream.write_all(body)?;
-    stream.flush()
+    stream.to.write_all(head.as_bytes())?;
+    if !stream.bodiless {
+        stream.to.write_all(body)?;
+    }
+    stream.to.flush()
 }
 
 #[cfg(test)]
@@ -7084,6 +7141,60 @@ mod tests {
         let landed = at("new.example", hop, &here);
         assert_eq!(to(&landed), "https://new.example/blog");
         assert!(!landed.contains("Set-Cookie"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_crawler_finds_the_pages_and_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("carranta-crawl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = listener.local_addr().expect("bound").port();
+        let server: &'static Server = Box::leak(Box::new(
+            Server::new(4, 31, TradeMode::Full, &dir).at_origin("https://new.example"),
+        ));
+        std::thread::spawn(move || server.serve(listener));
+        let call = |method: &str, path: &str| {
+            ask(
+                port,
+                &format!(
+                    "{method} {path} HTTP/1.1\r\nHost: new.example\r\nConnection: close\r\n\r\n"
+                ),
+            )
+        };
+
+        for (path, kind) in [
+            ("/robots.txt", "text/plain"),
+            ("/sitemap.xml", "application/xml"),
+            ("/feed.xml", "application/atom+xml"),
+            ("/llms.txt", "text/plain"),
+            ("/blog/the-rules.md", "text/markdown"),
+            ("/blog/the-rules", "text/html"),
+            ("/corpus", "text/html"),
+        ] {
+            let got = call("GET", path);
+            assert!(got.starts_with("HTTP/1.1 200"), "{path}: {got:.80}");
+            assert!(got.contains(&format!("Content-Type: {kind};")), "{path}");
+            assert!(!got.contains("Set-Cookie"), "{path} enrols nobody");
+
+            // The same answer without its body, its length still told.
+            let top = call("HEAD", path);
+            let (head, body) = top.split_once("\r\n\r\n").expect("headers");
+            assert_eq!(got.split("\r\n\r\n").next(), Some(head), "{path}");
+            assert_eq!(body, "", "{path}");
+        }
+
+        // The post and its Markdown name one address between them.
+        let link = "Link: <https://new.example/blog/the-rules>; rel=\"canonical\"";
+        assert!(call("GET", "/blog/the-rules").contains(link));
+        assert!(call("GET", "/blog/the-rules.md").contains(link));
+        assert!(call("GET", "/blog/nothing.md").starts_with("HTTP/1.1 404"));
+
+        // Asking after the home page or the lobby enrols nobody and deals nothing.
+        let home = call("HEAD", "/");
+        assert!(home.starts_with("HTTP/1.1 200") && !home.contains("Set-Cookie"));
+        assert!(call("HEAD", "/lobby").starts_with("HTTP/1.1 405"));
+        assert!(server.tables.lock().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

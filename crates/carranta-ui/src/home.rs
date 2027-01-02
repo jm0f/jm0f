@@ -82,7 +82,10 @@ pub fn page(open: &[Open], who: &Who) -> String {
         b,
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <title>Carranta</title>{ICON}\
+         <title>Carranta</title>\
+         <meta name=\"description\" content=\"{about}\">\
+         <meta property=\"og:title\" content=\"Carranta\">\
+         <meta property=\"og:description\" content=\"{about}\">{ICON}\
          <style>{CSS}{EXTRA}</style></head><body>\
          {head}<main>",
         // The header is the navigation. A left rail in the chat panel's shape
@@ -91,6 +94,7 @@ pub fn page(open: &[Open], who: &Who) -> String {
         // a second header wearing a card. Links to the page's own button stay
         // out; links to the places this page does not go itself belong here.
         head = crate::report::masthead_home(&[], who),
+        about = crate::crawl::ABOUT,
     );
 
     b.push_str(&deal());

@@ -15,6 +15,7 @@ pub mod account;
 pub mod analysis;
 pub mod blog;
 pub mod corpus;
+pub mod crawl;
 pub mod fortune;
 pub mod game;
 pub mod history;
