@@ -1,7 +1,7 @@
 title: The rules of Carranta
 date: 2027-01-01
 by: The Carranta team
-summary: Every rule our tables play by, numbered so that you can point to one. This is what the software enforces, for people and bots alike.
+summary: Carranta is a trading and settlement board game on a hex island, for three or four players. Here is every rule our tables play by, numbered so that you can point to one. This is what the software enforces, for people and bots alike.
 ---
 ## In short
 
