@@ -196,6 +196,8 @@ pub struct Corpus {
     pub config: Config,
     /// Whether games under other rules count too. See [`Corpus::across_rules`].
     any_rules: bool,
+    /// Whether games in every trade mode are let in.
+    any_mode: bool,
     pub games: u32,
     /// Games that reached a winner.
     pub finished: u32,
@@ -223,6 +225,7 @@ impl Corpus {
         Corpus {
             config,
             any_rules: false,
+            any_mode: false,
             games: 0,
             finished: 0,
             seat_wins: [0; MAX_PLAYERS],
@@ -247,10 +250,17 @@ impl Corpus {
         self
     }
 
+    /// Take every game there is, whatever its rules and trade mode.
+    pub fn across_everything(mut self) -> Self {
+        self.any_rules = true;
+        self.any_mode = true;
+        self
+    }
+
     /// Whether a game belongs in this corpus at all.
     pub fn accepts(&self, log: &Log) -> bool {
         let config = Config::of(log);
-        config.trade_mode == self.config.trade_mode
+        (self.any_mode || config.trade_mode == self.config.trade_mode)
             && (self.any_rules || config.rules_version == self.config.rules_version)
     }
 
@@ -738,6 +748,8 @@ mod tests {
         let c = Corpus::new(Config::of(&now)).across_rules();
         assert!(c.accepts(&now) && c.accepts(&before));
         assert!(!c.accepts(&self_play(3, TradeMode::Disabled)));
+        let c = Corpus::new(Config::of(&now)).across_everything();
+        assert!(c.accepts(&before) && c.accepts(&self_play(3, TradeMode::Disabled)));
     }
 
     #[test]

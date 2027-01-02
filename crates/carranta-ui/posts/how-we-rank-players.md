@@ -68,7 +68,7 @@ Here is how the skill order works:
 - **The uncertainty is still shown**, next to the skill. If two players are close and the uncertainty is large, don’t read much into who is ahead. Ten games is a compromise, and places can still change a lot after it.
 - **Each bot version is one player here**, however many chairs it has. We average the change over its copies and count one game. Games where every chair has the same bot version don’t count, because they don’t compare it with anybody.
 
-The skill here can differ from the one in a game’s report. The report only uses games with a person at the table. The standings also use games between bots, and work out skill separately for each kind of market. Games under earlier rules count towards the same skill.
+The skill here can differ from the one in a game’s report. The report only uses games with a person at the table. The standings also use games between bots. Games under earlier rules count towards the same skill.
 
 ## Checking the calculation
 

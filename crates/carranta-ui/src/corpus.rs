@@ -1,28 +1,21 @@
-//! Across games: the §10.3 corpus battery, sliced the way §10.6 allows.
+//! Across games: the §10.3 corpus battery over everything played here.
 //!
 //! The report answers "what happened in this game"; this page answers "what
-//! happens", and everything §10.6 warns about lives in the gap between those
-//! two questions. Three boundaries are drawn before anything here is averaged,
-//! and each one is a pitfall from that list made structural:
+//! happens". Every game counts towards one set of figures: with people and
+//! between bots, in every trade mode, under every revision of the rules since
+//! [`OLDEST_RULES`]. They are close enough to one game, and a page of sections
+//! was harder to read than it was worth. Only a significant change to the rules
+//! or the engine is a reason to begin a new set, by raising that number.
 //!
-//! - **Trade mode** (pitfall 4). It changes the game, so every section is one
-//!   mode and nothing crosses it. Rules versions are counted together: the
-//!   changes between them are small, and splitting on them left each new
-//!   version's sections too thin to read.
-//! - **People against self-play** (pitfall 5). Bot corpora outnumber human
-//!   ones by orders of magnitude, so a pooled average is a bot average with
-//!   people as rounding error. Games with a person at the table are their own
-//!   sections, listed first. The standings are the exception: a rating
-//!   weighs who was played rather than averaging over them, so people and
-//!   bots share one order there.
-//! - **Seats are not samples** (pitfall 3). The intervals on the player table
-//!   are clustered by game, from the analytics crate, because in self-play one
-//!   actor holds several chairs of one game and their results are one result.
+//! Seats are still not samples (§10.6, pitfall 3). The intervals on the player
+//! table are clustered by game, from the analytics crate, because among bots
+//! one actor holds several chairs of one game and their results are one result.
 //!
 //! Sliced by who was playing wherever the record can say: an agent is its
 //! name and build (`trained@378` across a thousand games is one row), a
 //! person is their durable key with their claims followed (P-1), shown under
-//! the name their latest chair carried. No script, like the report and for
+//! the name their latest chair carried, or a number if they never gave one. No
+//! script, like the report and for
 //! the same reason: everything here settled when the games ended.
 
 use std::collections::HashMap;
@@ -34,7 +27,7 @@ use carranta_core::state::MAX_PLAYERS;
 use crate::analysis::{player_number, rated, to_log_as};
 use crate::people::Aliases;
 use crate::report::{CSS, ICON};
-use crate::store::Saved;
+use crate::store::{Chair, Saved};
 
 /// The oldest rules the page counts games under.
 ///
@@ -42,29 +35,21 @@ use crate::store::Saved;
 /// new rules would otherwise empty the page of every game before it.
 const OLDEST_RULES: u16 = 2;
 
-/// One trade mode's games, people and self-play kept apart.
-struct Section {
-    /// Whether a person sat in any of these games.
-    people: bool,
-    corpus: Corpus,
-}
-
 /// The page, from every saved game.
 ///
 /// `history` comes oldest first. Skill depends on the order games were played
 /// in, and the latest spelling of a person's name is the one that wins.
 pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> String {
-    let mut sections: Vec<Section> = Vec::new();
-    let mut standings: Vec<Corpus> = Vec::new();
-    let mut names: HashMap<u64, String> = HashMap::new();
+    let mut all: Option<Corpus> = None;
+    let mut names = Names::default();
 
     for saved in history {
         // The name a person's row will carry, from the chair they sat in.
         // Keyed the way the analytics key them, resolved through the claims,
         // so the label and the grouping cannot disagree.
         for chair in &saved.setup.chairs {
-            if chair.is_person() && !chair.name.trim().is_empty() {
-                names.insert(player_number(&who.resolve(&chair.who)), chair.name.clone());
+            if chair.is_person() {
+                names.sat(chair, who);
             }
         }
         let Some(log) = to_log_as(saved, who) else {
@@ -76,51 +61,21 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         if config.rules_version < OLDEST_RULES {
             continue;
         }
-        let people = has_human(&log);
-        let section = match sections
-            .iter_mut()
-            .find(|s| s.corpus.accepts(&log) && s.people == people)
-        {
-            Some(s) => s,
-            None => {
-                sections.push(Section {
-                    people,
-                    corpus: Corpus::new(config).across_rules(),
-                });
-                sections.last_mut().expect("just pushed")
-            }
-        };
         // No Monte Carlo per game here: the pooled audit and the effect
         // sizes are the corpus questions, and the per-game p-value already
         // has a home on the game's own report.
-        section.corpus.add(&log, 0);
-
-        let i = standings
-            .iter()
-            .position(|c| c.accepts(&log))
-            .unwrap_or_else(|| {
-                standings.push(Corpus::new(config).across_rules());
-                standings.len() - 1
-            });
-        standings[i].add(&log, 0);
-        // The report's own rule for which games with people count. Self-play
-        // has nobody to walk out, so any game somebody won will do.
-        if !people || rated(saved) {
-            standings[i].rate(&log);
+        let all = all.get_or_insert_with(|| Corpus::new(config).across_everything());
+        all.add(&log, 0);
+        // The report's own rule for which games with people count. Bots alone
+        // have nobody to walk out, so any game somebody won will do.
+        if !has_human(&log) || rated(saved) {
+            all.rate(&log);
         }
     }
-    standings.sort_by_key(|c| c.config.trade_mode as u8);
-
-    // People first, because those sections are the small ones this page
-    // exists to keep out of the bots' shadow; then the trade modes in their
-    // engine order.
-    sections.sort_by_key(|s| (!s.people, s.corpus.config.trade_mode as u8));
 
     // The console: one tab per analysis, the pattern the account and history
     // pages already wear, so the page itself never scrolls; a long table
-    // scrolls inside its pane. Inside every pane the trade modes stay
-    // apart: one block per section, headed by its full name, because the
-    // boundary between them is the page's whole methodology.
+    // scrolls inside its pane.
     const TABS: [(&str, &str, &str); 5] = [
         (
             "tabStandings",
@@ -133,11 +88,8 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         (
             "tabOverview",
             "Overview",
-            "What each body of games amounts to, and when they were played. \
-             Nothing on this page mixes trade modes, and only the \
-             standings pool people with self-play: a bot corpus is bigger by orders of magnitude, \
-             and an average over both is a bot average wearing a different \
-             name.",
+            "How many games there have been, and when they were played. Games \
+             with people and games between bots count together on every tab.",
         ),
         (
             "tabSeats",
@@ -158,7 +110,7 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         (
             "tabDice",
             "Dice",
-            "The generator over every roll a section holds, pooled. One \
+            "The generator over every roll of every game, pooled. One \
              game's dice being strange is weather and belongs on that game's \
              report; the pool is the climate.",
         ),
@@ -188,68 +140,89 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
     );
 
     b.push_str("<div class=\"deck\">");
-    if sections.is_empty() {
+    let Some(c) = &all else {
         b.push_str(
             "<p class=\"blurb\">Nothing to count yet: this server has \
              no saved games. Every finished game joins this page on its own.</p>",
         );
-    } else {
-        for (id, _, _) in TABS {
-            let _ = write!(
-                b,
-                "<input class=\"tabPick\" type=\"radio\" name=\"tab\" \
-                 id=\"{id}\" tabindex=\"-1\"{}>",
-                if id == "tabStandings" { " checked" } else { "" },
-            );
-        }
-        b.push_str("<nav class=\"tabs\">");
-        for (id, label, tip) in TABS {
-            let _ = write!(b, "<label for=\"{id}\" title=\"{tip}\">{label}</label>");
-        }
-        b.push_str("</nav>");
+        b.push_str("</div></main></body></html>");
+        return b;
+    };
+    for (id, _, _) in TABS {
+        let _ = write!(
+            b,
+            "<input class=\"tabPick\" type=\"radio\" name=\"tab\" \
+             id=\"{id}\" tabindex=\"-1\"{}>",
+            if id == "tabStandings" { " checked" } else { "" },
+        );
+    }
+    b.push_str("<nav class=\"tabs\">");
+    for (id, label, tip) in TABS {
+        let _ = write!(b, "<label for=\"{id}\" title=\"{tip}\">{label}</label>");
+    }
+    b.push_str("</nav>");
 
-        // Overview: each section's totals, then when the games were played,
-        // which is the one graph volume alone can honestly share.
-        b.push_str("<div class=\"pane paneOverview\">");
-        for s in &sections {
-            let c = &s.corpus;
-            let _ = write!(
-                b,
-                "<section><h3>{title}</h3>\
-                 <p class=\"blurb\">{n} {games}, {f} finished, {t:.0} turns \
-                 on average.</p></section>",
-                title = section_title(s),
-                n = c.games,
-                games = plural(c.games as usize, "game", "games"),
-                f = c.finished,
-                t = c.mean_turns(),
-            );
-        }
-        b.push_str(&activity_all(history));
-        b.push_str("</div>");
-
-        for (pane, body) in [
-            (
-                "Seats",
-                &sections.iter().map(seats_block).collect::<String>(),
-            ),
-            ("Standings", &standings_pane(&standings, &names)),
-            (
-                "Turns",
-                &sections.iter().map(turns_block).collect::<String>(),
-            ),
-            ("Dice", &sections.iter().map(dice_block).collect::<String>()),
-        ] {
-            let _ = write!(b, "<div class=\"pane pane{pane}\">{body}</div>");
-        }
+    let overview = format!(
+        "<section><h3>All games</h3><p class=\"blurb\">{n} {games}, {f} finished, \
+         {t:.0} turns on average.</p></section>{activity}",
+        n = c.games,
+        games = plural(c.games as usize, "game", "games"),
+        f = c.finished,
+        t = c.mean_turns(),
+        activity = activity_all(history),
+    );
+    for (pane, body) in [
+        ("Overview", overview),
+        ("Seats", block(seats(c))),
+        ("Standings", standings_pane(c, &names)),
+        ("Turns", block(turns(c))),
+        ("Dice", block(audit(c))),
+    ] {
+        let _ = write!(b, "<div class=\"pane pane{pane}\">{body}</div>");
     }
     b.push_str("</div></main></body></html>");
     b
 }
 
+/// What to call the people in the tables.
+#[derive(Default)]
+struct Names {
+    given: HashMap<u64, String>,
+    /// Everybody's place in the order they first sat down in, by the key they
+    /// did it under. Named people take a number too, and a key keeps its own
+    /// once claimed, so that no guest's ever changes.
+    order: HashMap<String, usize>,
+    /// The first of those, for each row.
+    number: HashMap<u64, usize>,
+}
+
+impl Names {
+    /// Keyed the way the analytics key them, resolved through the claims, so
+    /// the label and the grouping cannot disagree.
+    fn sat(&mut self, chair: &Chair, who: &dyn Aliases) {
+        let key = player_number(&who.resolve(&chair.who));
+        let next = self.order.len() + 1;
+        let n = *self.order.entry(chair.who.clone()).or_insert(next);
+        self.number.entry(key).or_insert(n);
+        if !chair.name.trim().is_empty() {
+            self.given.insert(key, chair.name.clone());
+        }
+    }
+
+    fn of(&self, who: &Who) -> String {
+        match who {
+            Who::Agent { name, version } => esc(&format!("{name}@{version}")),
+            Who::Human { player } => match (self.given.get(player), self.number.get(player)) {
+                (Some(name), _) => esc(name),
+                (None, Some(n)) => format!("Guest {n}"),
+                (None, None) => "Guest".to_string(),
+            },
+        }
+    }
+}
+
 /// When the games were played, all of them together: 26 weeks of days in the
-/// account graph's own dress. Volume is the one number that can cross every
-/// section without lying, because nothing is averaged.
+/// account graph's own dress.
 fn activity_all(history: &[Saved]) -> String {
     const WEEKS: usize = 26;
     let today = (std::time::SystemTime::now()
@@ -311,38 +284,21 @@ fn activity_all(history: &[Saved]) -> String {
     b
 }
 
-/// One section's name over one analysis body, or nothing when the body
-/// has nothing to show: an empty heading would claim a table that is not
-/// there.
-fn block(title: &str, body: String) -> String {
+/// One analysis in its pane, or nothing when there is nothing to show.
+fn block(body: String) -> String {
     if body.is_empty() {
-        return String::new();
+        return body;
     }
-    format!("<section><h3>{title}</h3>{body}</section>")
-}
-
-fn seats_block(s: &Section) -> String {
-    block(&section_title(s), seats(&s.corpus))
+    format!("<section>{body}</section>")
 }
 
 /// The players twice over, by skill and by games, and the switch between.
 ///
 /// Skill first, because an order reads as a ranking whether or not it is one.
 ///
-/// People and bots together, one table to a trade mode.
-///
-/// One switch for the whole pane, so every table reads the same way
-/// round. The stylesheet shows the view whose radio is picked.
-fn standings_pane(standings: &[Corpus], names: &HashMap<u64, String>) -> String {
-    let view = |table: fn(&Corpus, &HashMap<u64, String>) -> String| {
-        standings
-            .iter()
-            .map(|c| {
-                let title = format!("{:?} market · people and bots", c.config.trade_mode);
-                block(&title, table(c, names))
-            })
-            .collect::<String>()
-    };
+/// People and bots together. The stylesheet shows the view whose radio is
+/// picked.
+fn standings_pane(c: &Corpus, names: &Names) -> String {
     format!(
         "<div class=\"modes\">\
          <input type=\"radio\" name=\"order\" id=\"orderSkill\" checked>\
@@ -355,29 +311,8 @@ fn standings_pane(standings: &[Corpus], names: &HashMap<u64, String>) -> String 
          text-underline-offset:.15em\" href=\"/blog/how-we-rank-players\">\
          How we rank players</a></p>{}</div>\
          <div class=\"view\">{}</div></div>",
-        view(by_skill),
-        view(actors),
-    )
-}
-
-fn turns_block(s: &Section) -> String {
-    block(&section_title(s), turns(&s.corpus))
-}
-
-fn dice_block(s: &Section) -> String {
-    block(&section_title(s), audit(&s.corpus))
-}
-
-/// A section's full name, over its block in every pane.
-fn section_title(s: &Section) -> String {
-    format!(
-        "{:?} market · {}",
-        s.corpus.config.trade_mode,
-        if s.people {
-            "with people at the table"
-        } else {
-            "self-play"
-        },
+        block(by_skill(c, names)),
+        block(actors(c, names)),
     )
 }
 
@@ -409,7 +344,7 @@ fn seats(c: &Corpus) -> String {
 }
 
 /// The per-player table, which is what the page is for.
-fn actors(c: &Corpus, names: &HashMap<u64, String>) -> String {
+fn actors(c: &Corpus, names: &Names) -> String {
     let rows = c.actor_rows();
     if rows.is_empty() {
         return String::new();
@@ -428,7 +363,7 @@ fn actors(c: &Corpus, names: &HashMap<u64, String>) -> String {
             b,
             "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
              <td>{:.2}</td><td>{}</td></tr>",
-            name_of(&row.who, names),
+            names.of(&row.who),
             row.games,
             row.seats,
             row.wins,
@@ -449,7 +384,7 @@ const MIN_RATED: u32 = 10;
 /// The same players by estimated skill, and by nothing else once they have
 /// played enough: the cautious rating a game's report shows climbs with every
 /// game, so ordering on it would go on favouring whoever plays most.
-fn by_skill(c: &Corpus, names: &HashMap<u64, String>) -> String {
+fn by_skill(c: &Corpus, names: &Names) -> String {
     let (mut placed, waiting): (Vec<ActorRow>, Vec<ActorRow>) = c
         .actor_rows()
         .into_iter()
@@ -488,7 +423,7 @@ fn by_skill(c: &Corpus, names: &HashMap<u64, String>) -> String {
             b,
             "<tr><td>{}</td><td>{place}</td><td>{}</td><td>{skill}</td>\
              <td>{unsure}</td><td>{}</td></tr>",
-            name_of(&row.who, names),
+            names.of(&row.who),
             row.rated,
             share(row),
         );
@@ -614,16 +549,6 @@ fn audit(c: &Corpus) -> String {
     b
 }
 
-fn name_of(who: &Who, names: &HashMap<u64, String>) -> String {
-    match who {
-        Who::Agent { name, version } => esc(&format!("{name}@{version}")),
-        Who::Human { player } => match names.get(player) {
-            Some(name) => esc(name),
-            None => "a guest".to_string(),
-        },
-    }
-}
-
 fn share(row: &ActorRow) -> String {
     match row.half_width {
         Some(h) if h > 0.0 => format!("{:.1}% ± {:.1}", row.share * 100.0, h * 100.0),
@@ -658,7 +583,7 @@ mod tests {
     }
     use crate::game::Session;
     use crate::people::NoAliases;
-    use crate::store::{Chair, Setup, game_id};
+    use crate::store::{Setup, game_id};
     use carranta_core::state::TradeMode;
 
     /// Play one out and save it, the way the server would, with the chairs
@@ -714,17 +639,13 @@ mod tests {
     }
 
     #[test]
-    fn people_and_self_play_are_separate_sections() {
+    fn every_kind_of_game_counts_towards_one_set_of_figures() {
         let history = vec![
             played(1, TradeMode::Full, bots()),
             played(2, TradeMode::Full, with_person("Egon")),
+            played(3, TradeMode::Disabled, bots()),
         ];
         let html = page(&history, &NoAliases, &nobody_who());
-        assert!(html.contains("with people at the table"));
-        assert!(html.contains("self-play"));
-        // One tab per analysis with Standings open, and inside every pane the
-        // two bodies of one trade mode stay apart, each under its own
-        // full name: two blocks in the overview, never a pooled one.
         for id in [
             "tabOverview",
             "tabSeats",
@@ -735,11 +656,52 @@ mod tests {
             assert!(html.contains(&format!("id=\"{id}\"")), "{id}");
         }
         assert!(html.contains("id=\"tabStandings\" tabindex=\"-1\" checked"));
-        // rfind, because the stylesheet names the panes before the body does.
-        let overview = &html[html.rfind("paneOverview").expect("an overview pane")
-            ..html.rfind("paneSeats").expect("a seats pane")];
-        assert_eq!(overview.matches("<h3>Full market · ").count(), 2);
-        assert!(overview.contains(">Activity</h3>"), "the all-games graph");
+        assert!(!html.contains(" market"), "no kind is named");
+        assert_eq!(html.matches(" finished, ").count(), 1);
+        assert!(html.contains("<h3>All games</h3><p class=\"blurb\">3 games, "));
+        assert_eq!(html.matches("<th>seat</th>").count(), 1);
+        assert_eq!(html.matches("class=\"rolls\"").count(), 2, "turns, dice");
+        assert!(html.contains("<p class=\"blurb\">3 games · "), "the dice");
+        assert!(html.contains(">Activity</h3>"), "the all-games graph");
+    }
+
+    #[test]
+    fn guests_are_told_apart_by_a_number_they_keep() {
+        struct Claimed;
+        impl Aliases for Claimed {
+            fn resolve(&self, who: &str) -> String {
+                let owner = "louis00000000000";
+                if who == "guestone00000000" {
+                    owner
+                } else {
+                    who
+                }
+                .to_string()
+            }
+        }
+        let sat = |seed, key: &str, name: &str| {
+            let mut chairs = bots();
+            chairs[0] = Chair::person(key, name);
+            played(seed, TradeMode::Full, chairs)
+        };
+        let mut history = vec![
+            sat(1, "guestone00000000", ""),
+            sat(2, "egonkey000000000", "Egon"),
+            sat(3, "guesttwo00000000", ""),
+            sat(4, "guestone00000000", ""),
+        ];
+        let html = page(&history, &NoAliases, &nobody_who());
+        let rows = |html: &str, name: &str| html.matches(&format!("<td>{name}</td>")).count();
+        // Once in each view of the standings.
+        assert_eq!(rows(&html, "Guest 1"), 2);
+        assert_eq!(rows(&html, "Guest 3"), 2);
+        assert!(!html.contains("a guest</td>"));
+
+        // The first signs up, which changes nobody else's.
+        history.push(sat(5, "louis00000000000", "Louis"));
+        let html = page(&history, &Claimed, &nobody_who());
+        assert_eq!((rows(&html, "Guest 1"), rows(&html, "Louis")), (0, 2));
+        assert_eq!(rows(&html, "Guest 3"), 2);
     }
 
     #[test]
@@ -760,7 +722,6 @@ mod tests {
         };
         let history = [won(&champions), won(&|| with_person("Egon"))];
         let html = page(&history, &NoAliases, &nobody_who());
-        assert_eq!(html.matches("market · people and bots</h3>").count(), 2);
         // One game of each kind, and one row that counts both.
         assert!(html.contains("<td>trained@378</td><td>·</td><td>2</td>"));
         assert!(html.contains("<td>Egon</td><td>·</td><td>1</td>"));
@@ -780,8 +741,6 @@ mod tests {
                 .expect("a finished game")
         };
         let html = page(&[won(2), won(3)], &NoAliases, &nobody_who());
-        // One block in each pane, and the standings hold two views of theirs.
-        assert_eq!(html.matches("<h3>Full market · ").count(), 6);
         assert!(!html.contains("earlier rules"));
         assert!(html.contains("2 games, 2 finished"), "the overview");
         assert!(html.contains("<td>1</td><td>2</td>"), "the seats");
@@ -845,17 +804,6 @@ mod tests {
         left.setup.chairs[0].left = true;
         let html = page(&[left], &NoAliases, &nobody_who());
         assert!(html.contains("<td>Egon</td><td>·</td><td>0</td><td>·</td>"));
-    }
-
-    #[test]
-    fn trade_modes_never_share_a_section() {
-        let history = vec![
-            played(4, TradeMode::Full, bots()),
-            played(5, TradeMode::Disabled, bots()),
-        ];
-        let html = page(&history, &NoAliases, &nobody_who());
-        assert!(html.contains("Full market"));
-        assert!(html.contains("Disabled market"));
     }
 
     #[test]
