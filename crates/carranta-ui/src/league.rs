@@ -1,10 +1,13 @@
 //! Bots against bots, once: a fixed list of tables this server plays itself.
 //!
 //! The exception to the rule that the server never plays bots against bots on
-//! its own. It runs only where `CARRANTA_LEAGUE=once` is set, no page or
+//! its own. It runs only where `CARRANTA_LEAGUE=card-memory` is set, no page or
 //! request can start it, and the list has an end: every table has an address
 //! worked out from its number, so one that is on disk is never played again
 //! and a restart carries on where it stopped.
+//!
+//! The first list, 750 tables among the eight in [`FIELD`], was played on
+//! 2027-01-02. This is the second, which ranks [`NEWCOMER`] among them.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,11 +17,13 @@ use crate::game::{Pace, Session};
 use crate::server::Server;
 use crate::store::{Chair, Saved, Setup, game_id};
 
-/// How many tables, two to a round.
-pub const TABLES: usize = 750;
+pub const TABLES: usize = 250;
 
-/// The field. Every round shuffles all eight and splits them over two tables,
-/// so each plays as often as any other and never meets itself.
+/// At every table.
+pub const NEWCOMER: &str = "planner-memory@4";
+
+/// Who it meets, three to a table and never two of the same. Over eight tables
+/// each of them sits at three.
 pub const FIELD: [&str; 8] = [
     "planner-playouts@4",
     "planner-race@4",
@@ -30,7 +35,7 @@ pub const FIELD: [&str; 8] = [
     "trained@196",
 ];
 
-const SEED: u64 = 0x2027_0102;
+const SEED: u64 = 0x2027_0102_0002;
 
 /// Tables played at once: half the eight processors the live server has, so
 /// the other half stays with the people on the site.
@@ -43,16 +48,25 @@ fn mix(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// Who sits at table `n`, in seat order.
-pub fn lineup(n: usize) -> [&'static str; 4] {
-    let mut field = FIELD;
-    let round = mix(SEED ^ (n / 2) as u64);
-    for i in (1..field.len()).rev() {
-        let j = (mix(round ^ ((i as u64) << 32)) % (i as u64 + 1)) as usize;
-        field.swap(i, j);
+fn shuffle(list: &mut [&str], seed: u64) {
+    for i in (1..list.len()).rev() {
+        let j = (mix(seed ^ ((i as u64) << 32)) % (i as u64 + 1)) as usize;
+        list.swap(i, j);
     }
-    let from = (n % 2) * 4;
-    std::array::from_fn(|i| field[from + i])
+}
+
+/// Who sits at table `n`, in seat order. The newcomer takes the seats in turn.
+pub fn lineup(n: usize) -> [&'static str; 4] {
+    let (round, k) = (n / FIELD.len(), n % FIELD.len());
+    let mut field = FIELD;
+    shuffle(&mut field, mix(SEED ^ round as u64));
+    let mut others = [0, 1, 3].map(|d| field[(k + d) % FIELD.len()]);
+    shuffle(&mut others, mix(seed_of(n)));
+    let mut others = others.into_iter();
+    std::array::from_fn(|seat| match seat == n % 4 {
+        true => NEWCOMER,
+        false => others.next().expect("three others"),
+    })
 }
 
 fn seed_of(n: usize) -> u64 {
@@ -65,7 +79,7 @@ pub fn address(n: usize) -> String {
 
 /// Play whichever of the first `tables` are not on disk, `at_once` together.
 pub fn play(server: &Server, tables: usize, at_once: usize) -> Result<usize, String> {
-    for agent in FIELD {
+    for agent in FIELD.into_iter().chain([NEWCOMER]) {
         if !server.holds(agent) {
             return Err(format!("{agent} is not loaded"));
         }
@@ -136,7 +150,7 @@ fn table(server: &Server, n: usize) -> Saved {
 
 /// Start it beside the server, if this is the server that was asked to.
 pub fn start_if_asked(server: &'static Server) {
-    if std::env::var("CARRANTA_LEAGUE").as_deref() != Ok("once") {
+    if std::env::var("CARRANTA_LEAGUE").as_deref() != Ok("card-memory") {
         return;
     }
     std::thread::spawn(move || match play(server, TABLES, AT_ONCE) {
@@ -151,18 +165,21 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     #[test]
-    fn everybody_plays_as_often_and_never_meets_themselves() {
+    fn the_newcomer_meets_everybody_as_often_and_sits_everywhere() {
         let mut games: HashMap<&str, usize> = HashMap::new();
-        let mut ids = HashSet::new();
+        let (mut seats, mut ids) = ([0; 4], HashSet::new());
         for n in 0..TABLES {
             let line = lineup(n);
             assert_eq!(line.iter().collect::<HashSet<_>>().len(), 4);
+            seats[line.iter().position(|a| *a == NEWCOMER).expect("seated")] += 1;
             for a in line {
                 *games.entry(a).or_default() += 1;
             }
             assert!(ids.insert(address(n)));
         }
+        assert_eq!(games.remove(NEWCOMER), Some(TABLES));
         assert_eq!(games.len(), FIELD.len());
-        assert!(games.values().all(|&g| g == TABLES / 2));
+        assert!(games.values().all(|g| (92..=95).contains(g)), "{games:?}");
+        assert_eq!(seats, [63, 63, 62, 62]);
     }
 }
