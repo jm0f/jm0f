@@ -20,6 +20,7 @@ pub mod history;
 pub mod home;
 pub mod jev;
 pub mod json;
+pub mod league;
 pub mod people;
 pub mod report;
 pub mod server;

@@ -1240,6 +1240,17 @@ impl Server {
         self.champions.iter().find(|c| c.agent() == agent)
     }
 
+    /// Whether a chair can be given to `agent`.
+    pub(crate) fn holds(&self, agent: &str) -> bool {
+        self.champion(agent).is_some()
+    }
+
+    pub(crate) fn seat_champion(&self, session: &mut Session, seat: u8, agent: &str) {
+        if let Some(c) = self.champion(agent) {
+            c.sit(session, seat);
+        }
+    }
+
     /// Seat whoever the query names in each chair a person does not hold.
     ///
     /// `bot<seat>=<agent>` per seat, so a table can be dealt straight into a
@@ -3572,7 +3583,7 @@ fn is_at(origin: &str, host: &str) -> bool {
 /// Milliseconds because a game's place in the order decides what the ratings
 /// say about it, and a handful of games played back to back all land in the
 /// same second.
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)

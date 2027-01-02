@@ -12,7 +12,9 @@
 //! - **People against self-play** (pitfall 5). Bot corpora outnumber human
 //!   ones by orders of magnitude, so a pooled average is a bot average with
 //!   people as rounding error. Games with a person at the table are their own
-//!   sections, listed first.
+//!   sections, listed first. The standings are the exception: a rating
+//!   weighs who was played rather than averaging over them, so people and
+//!   bots share one order there.
 //! - **Seats are not samples** (pitfall 3). The intervals on the player table
 //!   are clustered by game, from the analytics crate, because in self-play one
 //!   actor holds several chairs of one game and their results are one result.
@@ -53,6 +55,7 @@ struct Section {
 /// in, and the latest spelling of a person's name is the one that wins.
 pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> String {
     let mut sections: Vec<Section> = Vec::new();
+    let mut standings: Vec<Corpus> = Vec::new();
     let mut names: HashMap<u64, String> = HashMap::new();
 
     for saved in history {
@@ -91,12 +94,22 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
         // sizes are the corpus questions, and the per-game p-value already
         // has a home on the game's own report.
         section.corpus.add(&log, 0);
+
+        let i = standings
+            .iter()
+            .position(|c| c.accepts(&log))
+            .unwrap_or_else(|| {
+                standings.push(Corpus::new(config).across_rules());
+                standings.len() - 1
+            });
+        standings[i].add(&log, 0);
         // The report's own rule for which games with people count. Self-play
         // has nobody to walk out, so any game somebody won will do.
         if !people || rated(saved) {
-            section.corpus.rate(&log);
+            standings[i].rate(&log);
         }
     }
+    standings.sort_by_key(|c| c.config.trade_mode as u8);
 
     // People first, because those sections are the small ones this page
     // exists to keep out of the bots' shadow; then the trade modes in their
@@ -114,14 +127,15 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
             "Standings",
             "Everyone the record can tell apart: an agent is its name and \
              build wherever it sits, a person is themselves across every \
-             game including the ones played as a guest before signing up.",
+             game including the ones played as a guest before signing up. \
+             Games with people and games between bots count together.",
         ),
         (
             "tabOverview",
             "Overview",
             "What each body of games amounts to, and when they were played. \
-             Nothing on this page mixes trade modes or pools people \
-             with self-play: a bot corpus is bigger by orders of magnitude, \
+             Nothing on this page mixes trade modes, and only the \
+             standings pool people with self-play: a bot corpus is bigger by orders of magnitude, \
              and an average over both is a bot average wearing a different \
              name.",
         ),
@@ -217,7 +231,7 @@ pub fn page(history: &[Saved], who: &dyn Aliases, viewer: &crate::home::Who) -> 
                 "Seats",
                 &sections.iter().map(seats_block).collect::<String>(),
             ),
-            ("Standings", &standings_pane(&sections, &names)),
+            ("Standings", &standings_pane(&standings, &names)),
             (
                 "Turns",
                 &sections.iter().map(turns_block).collect::<String>(),
@@ -313,13 +327,18 @@ fn seats_block(s: &Section) -> String {
 ///
 /// Skill first, because an order reads as a ranking whether or not it is one.
 ///
-/// One switch for the whole pane, so every section reads the same way
+/// People and bots together, one table to a trade mode.
+///
+/// One switch for the whole pane, so every table reads the same way
 /// round. The stylesheet shows the view whose radio is picked.
-fn standings_pane(sections: &[Section], names: &HashMap<u64, String>) -> String {
+fn standings_pane(standings: &[Corpus], names: &HashMap<u64, String>) -> String {
     let view = |table: fn(&Corpus, &HashMap<u64, String>) -> String| {
-        sections
+        standings
             .iter()
-            .map(|s| block(&section_title(s), table(&s.corpus, names)))
+            .map(|c| {
+                let title = format!("{:?} market · people and bots", c.config.trade_mode);
+                block(&title, table(c, names))
+            })
             .collect::<String>()
     };
     format!(
@@ -719,6 +738,31 @@ mod tests {
             ..html.rfind("paneSeats").expect("a seats pane")];
         assert_eq!(overview.matches("<h3>Full market · ").count(), 2);
         assert!(overview.contains(">Activity</h3>"), "the all-games graph");
+    }
+
+    #[test]
+    fn people_and_bots_share_one_table_in_the_standings() {
+        let champions = || {
+            vec![
+                Chair::bot_as("trained@378"),
+                Chair::bot(),
+                Chair::bot_as("trained@196"),
+                Chair::bot(),
+            ]
+        };
+        let won = |chairs: &dyn Fn() -> Vec<Chair>| {
+            (1u64..)
+                .map(|seed| played(seed, TradeMode::Full, chairs()))
+                .find(|g| g.winner.is_some())
+                .expect("a finished game")
+        };
+        let history = [won(&champions), won(&|| with_person("Egon"))];
+        let html = page(&history, &NoAliases, &nobody_who());
+        assert_eq!(html.matches("market · people and bots</h3>").count(), 2);
+        // One game of each kind, and one row that counts both.
+        assert!(html.contains("<td>trained@378</td><td>·</td><td>2</td>"));
+        assert!(html.contains("<td>Egon</td><td>·</td><td>1</td>"));
+        assert!(html.contains("<td>trained@196</td><td>·</td><td>1</td>"));
     }
 
     #[test]

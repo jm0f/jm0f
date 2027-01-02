@@ -243,6 +243,7 @@ fn main() {
     for id in server.demo(demo) {
         println!("  played /{id}/analytics");
     }
+    carranta_ui::league::start_if_asked(server);
     server.serve(listener);
 }
 

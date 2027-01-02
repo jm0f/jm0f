@@ -49,6 +49,8 @@ The more certain we are about a player, the less one game changes their skill.
 
 A game counts if somebody won it, and at least one person was still at the table at the end.
 
+The standings also count games between bots, if somebody won them. In January 2027 we had our eight best bots play 750 of these, so that each of them has enough games for a place. Each lobby had four different bots.
+
 If you leave early, the game still counts for you, at the place your seat finishes in. Otherwise the best move in a losing game would be to close the tab.
 
 Each bot version has its own rating, in the same ranking as everybody else. In a game’s report, if the same bot sits in several chairs, each copy is rated separately.
@@ -66,7 +68,7 @@ Here is how the skill order works:
 - **The uncertainty is still shown**, next to the skill. If two players are close and the uncertainty is large, don’t read much into who is ahead. Ten games is a compromise, and places can still change a lot after it.
 - **Each bot version is one player here**, however many chairs it has. We average the change over its copies and count one game. Games where every chair has the same bot version don’t count, because they don’t compare it with anybody.
 
-The skill here can differ from the one in a game’s report. The statistics page keeps different markets, and games with and without people, apart, and works out skill separately for each. Games under earlier rules count towards the same skill.
+The skill here can differ from the one in a game’s report. The report only uses games with a person at the table. The standings also use games between bots, and work out skill separately for each kind of market. Games under earlier rules count towards the same skill.
 
 ## Checking the calculation
 

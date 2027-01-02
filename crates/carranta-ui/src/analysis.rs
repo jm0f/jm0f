@@ -212,6 +212,13 @@ pub fn rated(saved: &Saved) -> bool {
     saved.winner.is_some() && saved.setup.chairs.iter().any(|c| c.is_person() && !c.left)
 }
 
+/// Whether the file says software held every chair. One too old to have
+/// written its chairs down does not say so.
+fn bots_only(saved: &Saved) -> bool {
+    let chairs = &saved.setup.chairs;
+    !chairs.is_empty() && chairs.iter().all(|c| c.who == "bot")
+}
+
 /// Whether somebody stays at the tables they sit down at.
 ///
 /// The number the rating deliberately does not carry. A game somebody walked out
@@ -2362,11 +2369,12 @@ pub fn study_as(saved: &Saved, history: &[Saved], who: &dyn Aliases) -> Option<S
     let mut games = corpus::Corpus::new(corpus::Config::of(&log));
     let mut others = 0usize;
     for g in history {
-        if g.id == saved.id || g.winner.is_none() {
+        if g.id == saved.id || g.winner.is_none() || bots_only(g) != bots_only(saved) {
             continue;
         }
+        // No simulation: nothing here reads the other games' p-values.
         if let Some(l) = to_log(g)
-            && games.add(&l, SIMS)
+            && games.add(&l, 0)
         {
             others += 1;
         }
