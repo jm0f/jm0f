@@ -44,7 +44,8 @@ use crate::reach;
 ///
 /// 2 tells a setup road what it is likely to reach once everybody has placed.
 /// 3 tells every setup placement how soon it is likely to lead to ten points.
-pub const PROMPT_VERSION: u32 = 3;
+/// 4 describes the game, and what two of its cards do, in its own words.
+pub const PROMPT_VERSION: u32 = 4;
 
 /// How many offers are put in front of the model.
 const SHORTLIST: usize = 12;
@@ -324,8 +325,9 @@ fn position(s: &State, me: usize) -> Value {
     .collect();
     you["development_cards"] = json!(held);
     json!({
-        "game": "A four player island building game with the rules of Settlers of Catan, \
-                 without the brand names: militia are knights, invention is year of plenty.",
+        "game": "A trading and settlement board game on a hex island, for four players. \
+                 A militia card moves the robber and steals a card. An invention card takes \
+                 any two resource cards from the bank.",
         "rules": [
             "The first player to reach 10 points on their own turn wins.",
             "Settlement 1 point, city 2. Longest road, of 5 or more, 2. Largest militia, of 3 or more, 2.",
