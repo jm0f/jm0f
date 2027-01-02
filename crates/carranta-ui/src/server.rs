@@ -349,8 +349,7 @@ struct Table {
     ///
     /// Beside the chairs rather than inside them, because it is not part of who
     /// is in the seat: the chairs are what gets written down and this never is.
-    /// A restarted server has heard from nobody, which is the truth, and the
-    /// people come back the moment their pages ask again.
+    /// A game taken up again from its file starts everybody's two minutes over.
     seen: Vec<u64>,
     /// Whether the people here may talk to each other, as the lobby said.
     chat: bool,
@@ -861,7 +860,7 @@ const AWAY_LIMIT: u64 = 2 * 60 * 1000;
 /// A host who deals a table with a chair open and walks away leaves it holding a
 /// seat for somebody who is not coming. Nothing used to resolve that: the table
 /// sat on the home page advertising a seat, and the only end it had was falling
-/// off the back of the sixteen, which is a way to stop existing rather than a
+/// off the back of the list, which is a way to stop existing rather than a
 /// way to be settled.
 ///
 /// Twenty minutes, measured from the last time anybody looked at it rather than
@@ -874,13 +873,16 @@ const WAITING_LIMIT: u64 = 20 * 60 * 1000;
 /// Tables kept in memory at once.
 ///
 /// A table that falls off the end is not lost: every move writes the file, so it
-/// is still readable and still has its analytics. What it loses is the ability
-/// to be played on, which is the right thing to lose first, and finished games
-/// go before unfinished ones.
-const TABLES: usize = 16;
+/// is put back the next time somebody asks for it. A table nobody has moved at
+/// has no file, so it *is* lost, which is why the one that goes is the one that
+/// has gone unasked for longest: see [`Server::add`].
+///
+/// Sixteen was too few. Sixteen games at once on 2027-01-02 used a quarter of a
+/// core of eight and 400 MB of eight gigabytes.
+const TABLES: usize = 64;
 
 pub struct Server {
-    /// Newest first. A `Vec` rather than a map because sixteen is small, the
+    /// Newest first. A `Vec` rather than a map because it is small, the
     /// order is what the home page wants anyway, and one lock covers both.
     tables: Mutex<Vec<Table>>,
     store: Store,
@@ -1642,22 +1644,32 @@ impl Server {
 
     /// Put a table at the front, and drop the ones that no longer fit.
     ///
-    /// Finished first, then oldest, because a game somebody is still playing is
-    /// the last thing to take off the table.
+    /// Finished first, then whichever has gone unasked for longest, because a
+    /// game somebody is still playing is the last thing to take off the table.
+    /// It used to be the oldest, which says nothing about whether anybody is at
+    /// it: with every place taken, games being played kept pushing each other
+    /// off and coming back, and a table nobody had moved at yet, which has no
+    /// file to come back from, was gone.
+    ///
+    /// A table already here under this id stays and the new one is dropped. Two
+    /// requests for a game off the table each read it from disk, outside the
+    /// lock, and both used to put it back: two copies of one game, each holding
+    /// a place.
     fn add(&self, table: Table) -> String {
         // Before the eviction below, so a table nobody is coming to is closed
         // rather than pushing a game somebody is playing off the end.
         self.sweep();
         let id = table.id.clone();
         let mut tables = self.tables.lock().unwrap();
+        if tables.iter().any(|t| t.id == id) {
+            return id;
+        }
         tables.insert(0, table);
         while tables.len() > TABLES {
-            let victim = tables
-                .iter()
-                .enumerate()
-                .filter(|(i, t)| *i > 0 && t.session.winner().is_some())
-                .map(|(i, _)| i)
-                .next_back()
+            // Never the one just added. Ties go to the one further back.
+            let victim = (1..tables.len())
+                .rev()
+                .min_by_key(|&i| (tables[i].session.winner().is_none(), tables[i].stirred))
                 .unwrap_or(tables.len() - 1);
             tables.remove(victim);
         }
@@ -1843,14 +1855,15 @@ impl Server {
                     },
                 })
                 .collect(),
-            // Nobody has been heard from since the restart, which is the truth:
-            // the bots hold the seats until their people's pages ask again, and
-            // a table nobody comes back to waits rather than playing itself out.
             chat: saved.setup.chat,
             // A restart loses the talk. The moves are the record; a
             // conversation is not part of the game.
             said: Vec::new(),
-            seen: vec![0; saved.setup.chairs.len().max(saved.seats as usize)],
+            // Everybody gets the usual two minutes to ask again. It used to say
+            // nobody was there, so the house bot held every person's seat until
+            // their own page asked, and a spectator's page asking first was
+            // enough to have it play their turn.
+            seen: vec![now(); saved.setup.chairs.len().max(saved.seats as usize)],
             // Taken up now, whenever it was dealt: what the waiting limit asks
             // is how long since anybody looked, and somebody just did.
             stirred: now(),
@@ -3284,7 +3297,12 @@ impl Server {
                     None => Some("malformed request".to_string()),
                 };
                 let payload = t.seen_by(Some(seat), &player, note.as_deref());
-                respond(&mut stream, 200, "application/json", payload.as_bytes())
+                drop(tables);
+                // Saved as `api/act` is, or a table taken up again from its
+                // file comes back without this.
+                let sent = respond(&mut stream, 200, "application/json", payload.as_bytes());
+                self.keep(&id);
+                sent
             }
             ("POST", "/api/propose") => {
                 let id = game.clone().unwrap_or_default();
@@ -3314,7 +3332,12 @@ impl Server {
                     _ => Some("malformed request".to_string()),
                 };
                 let payload = t.seen_by(Some(seat), &player, note.as_deref());
-                respond(&mut stream, 200, "application/json", payload.as_bytes())
+                drop(tables);
+                // Saved as `api/act` is, or a table taken up again from its
+                // file comes back without this.
+                let sent = respond(&mut stream, 200, "application/json", payload.as_bytes());
+                self.keep(&id);
+                sent
             }
             // Take a chair at this table, under a name.
             //
@@ -4742,9 +4765,77 @@ mod tests {
     }
 
     #[test]
+    fn a_full_house_closes_the_table_nobody_has_asked_for() {
+        // The oldest used to go, asked for or not, and one nobody had moved at
+        // has no file to come back from.
+        let dir = std::env::temp_dir().join(format!("carranta-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let server = Server::new(4, 12, TradeMode::Full, &dir);
+        let deal = || server.deal("seats=4&pace=instant", "keytest0000000000");
+        let oldest = deal();
+        let forgotten = deal();
+        for _ in 2..TABLES {
+            deal();
+        }
+        for t in server.tables.lock().unwrap().iter_mut() {
+            t.stirred = if t.id == forgotten {
+                now() - 2000
+            } else {
+                now() - 1000
+            };
+        }
+        server.stir(&oldest);
+        let newest = deal();
+        let tables = server.tables.lock().unwrap();
+        let here = |id: &str| tables.iter().any(|t| t.id == id);
+        assert_eq!(tables.len(), TABLES);
+        assert!(here(&oldest), "somebody is at it");
+        assert!(here(&newest));
+        assert!(!here(&forgotten));
+        drop(tables);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_game_asked_for_twice_at_once_comes_back_once_with_its_person() {
+        let dir = std::env::temp_dir().join(format!("carranta-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let server = Server::new(4, 12, TradeMode::Full, &dir);
+        let key = "keytest0000000000";
+        let id = server.deal("seats=4&pace=instant", key);
+        server.begin(&id);
+        {
+            let mut tables = server.tables.lock().unwrap();
+            let t = tables.iter_mut().find(|t| t.id == id).expect("dealt");
+            let seat = t.seat_of(key).expect("seated");
+            t.session.tick();
+            let v = t.session.version();
+            t.session.act_as(seat, 0, v).expect("a settlement");
+        }
+        server.keep(&id);
+        for _ in 0..20 {
+            server.tables.lock().unwrap().clear();
+            let together = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                for _ in 0..8 {
+                    s.spawn(|| {
+                        together.wait();
+                        assert!(server.seat(&id));
+                    });
+                }
+            });
+            let tables = server.tables.lock().unwrap();
+            assert_eq!(tables.len(), 1, "one game, one table");
+            let seat = tables[0].seat_of(key).expect("still theirs");
+            assert_eq!(tables[0].session.people(), [seat], "not the house's");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_game_off_its_table_is_taken_up_again_rather_than_frozen() {
         // The point of writing a game down as its moves. Restarting the server,
-        // or dealing sixteen more tables, used to leave an unfinished game
+        // or dealing a houseful more tables, used to leave an unfinished game
         // answering every click with "that game is over": true of the table and
         // false of the game, and there was no way back into it.
         let dir = std::env::temp_dir().join(format!("carranta-resume-{}", std::process::id()));
