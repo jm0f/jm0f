@@ -40,6 +40,10 @@ use carranta_core::state::{OfferShapes, Phase, State, TradeMode};
 #[path = "../../carranta-llm/src/veil.rs"]
 mod veil;
 use veil::Veiled;
+#[allow(dead_code)]
+#[path = "../../carranta-llm/src/memory.rs"]
+mod memory;
+#[allow(dead_code)]
 #[path = "../../carranta-llm/src/playouts.rs"]
 mod playouts;
 use playouts::{Playouts, Stages};

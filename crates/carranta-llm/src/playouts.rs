@@ -14,9 +14,14 @@
 //! once a plan is carried out: the network was taught in games without offers,
 //! and weighing them takes sixteen times as long.
 //!
+//! With [`Playouts::remembering`] it knows more than the table's count: what it
+//! saw go by narrows the hands and the cards it deals, and the count its
+//! network reads.
+//!
 //! With [`Playouts::within`] it stops when its time is up and goes by the
 //! play-outs it has: every plan still in the running has had the same ones.
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use carranta_bot::deep::{DeepHeuristic, Plan, Search};
@@ -28,6 +33,7 @@ use carranta_core::counting::SCALE;
 use carranta_core::rng::{Rng, Stream};
 use carranta_core::state::{DEV_DECK, DEV_DECK_SIZE, DevCard, Phase, State, TradeMode};
 
+use super::memory::Memory;
 use super::veil::{Veiled, veil};
 
 const KEEP: usize = 6;
@@ -51,6 +57,7 @@ pub struct Playouts {
     seed: u64,
     asked: u64,
     limit: Option<Duration>,
+    memory: Option<Arc<Mutex<Memory>>>,
     /// Decisions played on, and those where that changed the plan.
     pub counts: [u32; 2],
     /// Those of them that ran out of time.
@@ -219,6 +226,7 @@ impl Playouts {
             seed,
             asked: 0,
             limit: None,
+            memory: None,
             counts: [0; 2],
             cut: 0,
         }
@@ -230,6 +238,33 @@ impl Playouts {
     pub fn within(mut self, limit: Duration) -> Self {
         self.limit = Some(limit);
         self
+    }
+
+    /// The same, going by what it remembers. Whoever holds the other end tells
+    /// `memory` of every move.
+    pub fn remembering(mut self, memory: Arc<Mutex<Memory>>) -> Self {
+        self.memory = Some(memory);
+        self
+    }
+
+    /// From here on, go by this memory, which nobody else adds to.
+    pub(crate) fn go_by(&mut self, memory: Option<Memory>) {
+        self.memory = memory.map(|m| Arc::new(Mutex::new(m)));
+    }
+
+    fn recall<T>(&self, f: impl FnOnce(&Memory) -> T) -> Option<T> {
+        let m = self.memory.as_ref()?;
+        Some(f(&m.lock().unwrap_or_else(PoisonError::into_inner)))
+    }
+
+    /// The veiled position with the count as `me` remembers it.
+    fn recalled(&self, v: &State, me: usize) -> State {
+        let sharp = self.recall(|m| {
+            let mut s = *v;
+            m.sharpen(&mut s);
+            veil(&s, me)
+        });
+        sharp.unwrap_or(*v)
     }
 
     /// `me`'s chances some turns on.
@@ -283,7 +318,9 @@ impl Playouts {
                     break;
                 }
                 // The same hidden cards and dice under every plan.
-                let world = deal(v, me, (self.seed ^ (self.asked << 20)) + times);
+                let luck = (self.seed ^ (self.asked << 20)) + times;
+                let world = self.recall(|m| m.deal(v, luck));
+                let world = world.unwrap_or_else(|| deal(v, me, luck));
                 for &i in &live {
                     sums[i] += self.play_on(carry_out(world, &plans[i]), me);
                 }
@@ -305,6 +342,7 @@ impl Policy for Playouts {
     /// `v` must be veiled already: nothing here hides anything.
     fn choose(&mut self, v: &State, legal: &[Action]) -> Action {
         let began = Instant::now();
+        let v = &self.recalled(v, v.decider() as usize);
         let usual = self.planner.choose(v, legal);
         let turn = match v.phase {
             Phase::Action => true,
@@ -330,7 +368,8 @@ impl Policy for Playouts {
     }
 
     fn accepts(&mut self, v: &State, seat: usize, offer: usize) -> bool {
-        self.planner.accepts(v, seat, offer)
+        let v = self.recalled(v, seat);
+        self.planner.accepts(&v, seat, offer)
     }
 }
 

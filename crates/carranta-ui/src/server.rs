@@ -972,6 +972,8 @@ pub enum Plays {
     PlannerRace,
     /// That one playing its best plans on first: `planner-playouts@N`.
     PlannerPlayouts,
+    /// That one remembering the hidden cards it saw: `planner-memory@N`.
+    PlannerMemory,
 }
 
 impl Plays {
@@ -987,15 +989,19 @@ impl Plays {
     fn others(self) -> &'static [Self] {
         match self {
             Plays::Network => &[Plays::Race],
-            Plays::Planner => &[Plays::PlannerRace, Plays::PlannerPlayouts],
-            Plays::Race | Plays::PlannerRace | Plays::PlannerPlayouts => &[],
+            Plays::Planner => &[
+                Plays::PlannerRace,
+                Plays::PlannerPlayouts,
+                Plays::PlannerMemory,
+            ],
+            Plays::Race | Plays::PlannerRace | Plays::PlannerPlayouts | Plays::PlannerMemory => &[],
         }
     }
 
     fn plans(self) -> bool {
         matches!(
             self,
-            Plays::Planner | Plays::PlannerRace | Plays::PlannerPlayouts
+            Plays::Planner | Plays::PlannerRace | Plays::PlannerPlayouts | Plays::PlannerMemory
         )
     }
 }
@@ -1009,6 +1015,7 @@ impl Champion {
             Plays::Planner => carranta_bot::PLANNER,
             Plays::PlannerRace => carranta_bot::PLANNER_RACE,
             Plays::PlannerPlayouts => carranta_bot::PLANNER_PLAYOUTS,
+            Plays::PlannerMemory => carranta_bot::PLANNER_MEMORY,
         };
         format!("{name}@{}", self.generation)
     }
@@ -1019,6 +1026,7 @@ impl Champion {
             Plays::Planner => plan(Planner::new),
             Plays::PlannerRace => plan(Planner::racing),
             Plays::PlannerPlayouts => plan(Planner::ahead),
+            Plays::PlannerMemory => plan(Planner::remembering),
             Plays::Network => session.seat_trained(seat, &self.net, self.generation),
             Plays::Race => session.seat_racer(seat, &self.net, self.generation),
         }
@@ -1037,6 +1045,7 @@ fn label_of(c: &Champion) -> String {
         Plays::Planner => return format!("Planner v{}", c.generation),
         Plays::PlannerRace => return format!("Planner v{} · race opening", c.generation),
         Plays::PlannerPlayouts => return format!("Planner v{} · play-outs", c.generation),
+        Plays::PlannerMemory => return format!("Planner v{} · card memory", c.generation),
         Plays::Network | Plays::Race => {}
     }
     let name = match &c.run {
@@ -1180,7 +1189,7 @@ impl Server {
     ///
     /// `racer@N` is the network of `trained@N` opening by the race, and
     /// `planner-race@N` is `planner@N` doing so, and `planner-playouts@N` plays
-    /// its plans on besides. None needs a file of its own: naming it here is
+    /// its plans on besides, and `planner-memory@N` remembers cards as well. None needs a file of its own: naming it here is
     /// what puts it on the list.
     #[must_use]
     pub fn with_seatable(mut self, agent: &str) -> (Self, bool) {
@@ -1198,8 +1207,8 @@ impl Server {
     }
 
     /// Name the champion an empty chair plays when the link says nothing:
-    /// `trained@N`, `racer@N`, `planner@N`, `planner-race@N` or
-    /// `planner-playouts@N`.
+    /// `trained@N`, `racer@N`, `planner@N`, `planner-race@N`,
+    /// `planner-playouts@N` or `planner-memory@N`.
     ///
     /// Answers whether the generation is one this server actually holds, so a
     /// caller can refuse to start rather than run on with a default that
@@ -4669,6 +4678,12 @@ mod tests {
         assert!(led.roster().contains(&offered));
         let id = led.deal("bot1=planner-playouts@4", "keytest0000000000");
         assert_eq!(seat_agent(&led, &id, 1), "planner-playouts@4");
+        let (led, known) = led.with_seatable("planner-memory@4");
+        assert!(known);
+        let offered = ("planner-memory@4".into(), "Planner v4 · card memory".into());
+        assert!(led.roster().contains(&offered));
+        let id = led.deal("bot1=planner-memory@4", "keytest0000000000");
+        assert_eq!(seat_agent(&led, &id, 1), "planner-memory@4");
         let id = led.deal("bot2=racer@12", "keytest0000000000");
         assert_eq!(seat_agent(&led, &id, 1), "planner-race@4");
         assert_eq!(seat_agent(&led, &id, 2), "racer@12");

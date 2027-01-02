@@ -215,6 +215,9 @@ pub const PLANNER_RACE: &str = "planner-race";
 /// [`PLANNER_RACE`] playing its best plans on before it takes one.
 pub const PLANNER_PLAYOUTS: &str = "planner-playouts";
 
+/// [`PLANNER_PLAYOUTS`] going by what it remembers of the hidden cards.
+pub const PLANNER_MEMORY: &str = "planner-memory";
+
 /// The heuristic policy.
 ///
 /// Deterministic: the same position yields the same move. Exact ties break on

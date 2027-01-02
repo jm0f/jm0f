@@ -758,6 +758,23 @@ impl Session {
         self.open_the_market();
     }
 
+    /// Show a seat's player the game so far, if it is one that remembers.
+    ///
+    /// Read off the moves rather than told as they happen, so a game reopened
+    /// from its file, a seat filled halfway and a chair that was swapped all
+    /// know what they would have known.
+    fn brief(&mut self, seat: usize) {
+        let (seats, seed, mode, rules) = (self.seats, self.seed, self.mode, self.rules());
+        let Some(Brain::Planner(p, _)) = self.bots.get_mut(seat) else {
+            return;
+        };
+        let moves = self.moves.iter().filter_map(|step| match step {
+            Step::Move(a) => Some(*a),
+            Step::Passed { .. } => None,
+        });
+        p.watch(seat, || Session::opening(seats, seed, mode, rules), moves);
+    }
+
     /// The market the measured players were measured in.
     fn open_the_market(&mut self) {
         self.state.offer_shapes = OfferShapes::Mixed {
@@ -855,7 +872,9 @@ impl Session {
                 format!("{}@{generation}", carranta_bot::RACER)
             }
             Some(Brain::Planner(p, generation)) => {
-                let name = if p.plays_ahead() {
+                let name = if p.remembers() {
+                    carranta_bot::PLANNER_MEMORY
+                } else if p.plays_ahead() {
                     carranta_bot::PLANNER_PLAYOUTS
                 } else if p.races() {
                     carranta_bot::PLANNER_RACE
@@ -1602,6 +1621,7 @@ impl Session {
                 break;
             }
             let seat = self.state.decider() as usize;
+            self.brief(seat);
             let action = self.bots[seat].choose(&self.state, &buf);
             if !self.narrate(action) {
                 break;
@@ -2297,6 +2317,7 @@ impl Session {
                 break;
             }
             let seat = self.state.decider() as usize;
+            self.brief(seat);
             // Before the beat, so a model thinks during the pause a reader is
             // given anyway and usually costs the table no time at all.
             if !self.bots[seat].ready_move(&self.state, &buf) {
@@ -2436,6 +2457,7 @@ impl Session {
             }
 
             let from = self.state.offers[i as usize].from;
+            self.brief(seat as usize);
             let takes =
                 could && self.bots[seat as usize].accepts(&self.state, seat as usize, i as usize);
             self.own_up(seat);
@@ -3038,7 +3060,8 @@ mod tests {
             let (new, name): (fn(Net, u64) -> Planner, _) = match seat {
                 0 => (Planner::new, "planner@4"),
                 1 => (Planner::racing, "planner-race@4"),
-                _ => (Planner::ahead, "planner-playouts@4"),
+                2 => (Planner::ahead, "planner-playouts@4"),
+                _ => (Planner::remembering, "planner-memory@4"),
             };
             s.seat_planner(seat, &net, 4, new);
             assert_eq!(s.agent_of(seat), name);
@@ -3057,6 +3080,68 @@ mod tests {
         }
         let moves = s.moves().to_vec();
         assert!(Session::replay(4, 21, TradeMode::Full, s.rules(), &moves).is_some());
+    }
+
+    /// What the remembering player in `seat` knows, brought up to date.
+    fn known(s: &mut Session, seat: usize) -> carranta_llm::memory::Memory {
+        s.brief(seat);
+        let Brain::Planner(p, _) = &s.bots[seat] else {
+            panic!("seat {seat} is no planner");
+        };
+        let m = p.memory(&s.state, seat).expect("in step with the table");
+        assert_eq!(m.lost, 0);
+        (**m).clone()
+    }
+
+    #[test]
+    fn a_player_that_remembers_keeps_step_and_loses_nothing_when_a_game_is_reopened() {
+        // Every way a move is made here has to reach it: bots' and a person's,
+        // offers, answers and discards.
+        let text = include_str!("../../../bots/planner-4.net");
+        let (net, _) = Net::parse(text).expect("a network");
+        let mut s = Session::new(4, 33, TradeMode::Full).with_people(&[HUMAN]);
+        // One is enough to remember, and the others are quick.
+        s.seat_planner(2, &net, 4, Planner::remembering);
+        assert_eq!(s.agent_of(2), "planner-memory@4");
+        let mut hand = Heuristic::new(5);
+        let (mut reopened, mut own, mut longest) = (0, 0, std::time::Duration::ZERO);
+        let (mut buf, mut at) = (Vec::new(), 0);
+        let began = std::time::Instant::now();
+        while s.winner().is_none() {
+            assert!(began.elapsed().as_secs() < 240, "stopped at {at}");
+            let choices = s.choices_for(HUMAN);
+            if !choices.is_empty() {
+                s.state.legal_into(&mut buf);
+                let a = (s.state.decider() == HUMAN).then(|| hand.choose(&s.state, &buf));
+                let wanted = |c: &Choice| match c {
+                    Choice::Play(x) => Some(*x) == a || matches!(x, Action::AcceptTrade { .. }),
+                    Choice::Decline => false,
+                };
+                let i = choices.iter().position(wanted).unwrap_or(0);
+                if s.act(i, s.version()).is_ok() {
+                    own += 1;
+                }
+            }
+            s.tick();
+            if s.moves().len() == at {
+                continue;
+            }
+            at = s.moves().len();
+            let now = known(&mut s, 2);
+            if at / 60 > reopened {
+                reopened = at / 60;
+                let (mode, rules) = (TradeMode::Full, s.rules());
+                let mut again = Session::resume_for(4, 33, mode, rules, s.moves(), &[HUMAN])
+                    .expect("a game that was played");
+                again.seat_planner(2, &net, 4, Planner::remembering);
+                let asked = std::time::Instant::now();
+                again.brief(2);
+                longest = longest.max(asked.elapsed());
+                assert!(known(&mut again, 2) == now, "reopened at {at}");
+            }
+        }
+        println!("{at} steps, {own} by the person, reopened {reopened} times, {longest:?}");
+        assert!(reopened >= 2 && own > 20);
     }
 
     #[test]

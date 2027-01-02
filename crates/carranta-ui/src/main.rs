@@ -249,7 +249,8 @@ fn main() {
 
 /// The players a `FLAGSHIP` file names, one to a line, the default first: a
 /// generation, `racer@` and a generation for that network opening by the race,
-/// or `planner@`, `planner-race@` or `planner-playouts@` and its version. A line that says none of these ends the list.
+/// or `planner@`, `planner-race@`, `planner-playouts@` or `planner-memory@`
+/// and its version. A line that says none of these ends the list.
 ///
 /// Blank lines and `#` comments are skipped, so the file can carry the
 /// measurement that earned the place beside the number that took it. No file
@@ -270,6 +271,7 @@ fn flagship_declared(path: &std::path::Path) -> Vec<String> {
                 carranta_bot::PLANNER,
                 carranta_bot::PLANNER_RACE,
                 carranta_bot::PLANNER_PLAYOUTS,
+                carranta_bot::PLANNER_MEMORY,
             ]
             .contains(&name)
             .then(|| format!("{name}@{generation}"))
@@ -302,8 +304,8 @@ mod tests {
         assert_eq!(declared("1369\n"), plain);
         assert_eq!(declared("racer@1369\n"), ["racer@1369"]);
         assert_eq!(
-            declared("planner-race@4\n# kept\nplanner-playouts@4\nracer@1369\n"),
-            ["planner-race@4", "planner-playouts@4", "racer@1369"]
+            declared("planner-memory@4\n# kept\nplanner-playouts@4\nracer@1369\n"),
+            ["planner-memory@4", "planner-playouts@4", "racer@1369"]
         );
         assert!(declared("other@1369\n").is_empty());
         assert_eq!(
