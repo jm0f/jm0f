@@ -1,6 +1,6 @@
 # Carranta
 
-An original trading-and-settlement board game, implemented as a Rust workspace.
+A trading-and-settlement board game, implemented as a Rust workspace.
 The game, the bots and the training build against `std` and nothing else. Two
 crates have third-party dependencies: `carranta-ui`, for sign-in over HTTPS and
 for turning blog posts into pages, and `carranta-llm`, which has to speak JSON over TLS.
