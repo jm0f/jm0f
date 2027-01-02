@@ -81,8 +81,18 @@
 #   solo vs 1905s        67.2%  (63.0%)  difference +4.2 [1.4, 7.0]
 #   vs gen-642           95.5%  (94.1%)  difference +1.4 [-0.2, 3.0], 200 boards
 #
+# planner-memory@4, measured 2027-01-02: planner-playouts@4 remembering the hidden
+# cards it saw (carranta-llm, memory.rs), without the lobby's time limit. By
+# `--example planner --playouts 6:6,3:12 --both-ahead --memory`, 800 boards head to
+# head and 400 alone, the alone ones on the same boards with and without:
+#   vs planner-playouts@4  52.3% [51.1, 53.5]
+#   solo vs racers         68.9%  (66.6%)  difference +2.2 [-0.6, 5.1]
+#   solo vs 1905s          69.6%  (69.8%)  difference -0.2 [-2.8, 2.4]
+# On the list but not the default until it has met gen-642.
+#
 # The first line below plays the empty chairs. Any after it have no file of
 # their own and stay on the list for the tables and links that name them.
 planner-playouts@4
+planner-memory@4
 planner-race@4
 racer@1798
